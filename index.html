@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#f7f7f2" />
+    <meta
+      name="description"
+      content="Can you spot the original visual encoder? Replay 50 PushT tasks with one frozen DINO-WM, swap the vision inputs, and try the five-round challenge."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230a171e'/%3E%3Cpath d='M5 32Q32 -4 59 32Q32 68 5 32Z' fill='none' stroke='%2372edd2' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%2372edd2'/%3E%3C/svg%3E"
+    />
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="canonical" href="https://k-jayus.github.io/JEPA-Open/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JEPA Open" />
+    <meta property="og:title" content="Same world model. New eyes." />
+    <meta property="og:description" content="ViT-B sees the start. MobileNet sees the goal. A frozen DINO-WM solves 44 of 50 simulated PushT trials. Can you spot the original?" />
+    <meta property="og:image" content="https://k-jayus.github.io/JEPA-Open/share.png" />
+    <meta property="og:image:alt" content="ViT-B/16 and MobileNet camera inputs above the recorded end of PushT trial 18. This pairing solved 44 of 50 trials." />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Same world model. New eyes." />
+    <meta name="twitter:description" content="ViT-B sees the start. MobileNet sees the goal. A frozen DINO-WM solves 44 of 50 simulated PushT trials. Can you spot the original?" />
+    <meta name="twitter:image" content="https://k-jayus.github.io/JEPA-Open/share.png" />
+    <meta name="twitter:image:alt" content="ViT-B/16 and MobileNet camera inputs above the recorded end of PushT trial 18. This pairing solved 44 of 50 trials." />
+    <meta property="og:url" content="https://k-jayus.github.io/JEPA-Open/" />
+    <meta name="twitter:creator" content="@KaixiangSh41321" />
+    <meta name="author" content="Kaixiang Shu" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' data: file:; img-src 'self' data: blob: file:; media-src 'self' data: blob: file:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Same world model. New eyes. · JEPA Open</title>
+    <link rel="stylesheet" href="main.css" />
+    <script defer src="viewer.js"></script>
+  </head>
+  <body>
+    <header class="bar wrap">
+      <a href="#top" class="brand"
+        ><svg viewBox="0 0 60 46" width="43" fill="none" aria-hidden="true">
+          <path stroke="currentColor" stroke-width="3" d="M4 23 Q30 -14 56 23 Q30 60 4 23Z" />
+          <g fill="currentColor">
+            <circle cx="30" cy="23" r="8" />
+            <circle cx="4" cy="23" r="3.5" />
+            <circle cx="56" cy="23" r="3.5" />
+          </g></svg
+        >JEPA Open</a
+      >
+      <nav>
+        <button data-do="film"><i data-icon="play"></i><span data-zh="看短片">Watch</span> 14s</button
+        ><button data-do="notes" class="run-details"><i data-icon="info"></i><span data-zh="实验说明">Run details</span></button
+        ><span id="nav-links" hidden></span><button id="lang">中文</button>
+      </nav>
+    </header>
+    <main class="wrap" id="top">
+      <section class="hero" id="eyes">
+        <div class="intro">
+          <div class="micro eyebrow">
+            <span></span><b data-zh="01　/　PushT · 仿真回放">01　/　PushT · Simulation replay</b>
+          </div>
+          <h1>
+            <span data-zh="同一个世界模型。">Same world model.</span>
+            <em data-zh="换一双眼睛。">New eyes.</em>
+          </h1>
+          <p class="lead" data-zh="换掉读取起点和目标的视觉网络。冻结的 DINO-WM 还能把 T 块推到位吗？">
+            Swap the encoders that see the start and the goal. Can a frozen DINO-WM still make the
+            push?
+          </p>
+        </div>
+        <div class="presets">
+          <div id="presets"></div>
+          <div class="case-links">
+            <a id="compare-link" class="seven-entry" href="#seven" aria-haspopup="dialog"><i data-icon="compare"></i><span>Original vs new · 7 flips</span><i data-icon="arrow"></i></a>
+            <button class="reproduce" data-do="study" data-study="search"><i data-icon="code"></i><span data-zh="复现本题">Reproduce</span></button>
+          </div>
+        </div>
+        <div class="machine" id="machine">
+          <div class="machinehead">
+            <span class="model"
+              >DINO-WM
+              <span class="freeze"><i data-icon="lock"></i><b data-zh="已冻结">Frozen</b></span></span
+            >
+            <span class="pages"
+              ><button data-do="prev" aria-label="Previous trial"><i data-icon="back"></i></button
+              ><span id="case"></span
+              ><button data-do="next" aria-label="Next trial"><i data-icon="next"></i></button
+            ></span>
+          </div>
+          <div class="ports">
+            <div class="port" id="p0"></div>
+            <button class="swap" data-do="swap" aria-label="Swap visual encoders">
+              <i data-icon="swap"></i><span data-zh="互换">Swap</span>
+            </button>
+            <div class="port" id="p1"></div>
+          </div>
+          <div class="viewport" id="vp">
+            <canvas id="board" width="1440" height="850"></canvas>
+            <button class="all" id="wall" data-do="wall"></button>
+            <div id="verdict"></div>
+            <div id="tiles" hidden></div>
+          </div>
+          <div class="controls">
+            <button id="play" class="play" data-do="play"></button
+            ><input
+              type="range"
+              step=".01"
+              id="seek"
+              value="0"
+              min="0"
+              max="25"
+              aria-label="Step"
+            /><span id="step"></span>
+            <button data-do="inspect" aria-label="Original frames"><i data-icon="frame"></i></button>
+          </div>
+          <div class="bottom">
+            <span id="routename"></span
+            ><span
+              ><span id="solved" class="micro" data-zh="达标">Solved</span>
+              <strong id="score"></strong> / 50</span
+            >
+          </div>
+          <div id="ticks"></div>
+          <div class="swap-foot">
+            <p class="swap-note" data-zh="1,024 组共享参考图对 · 编码器与预测器冻结">1,024 shared reference pairs · Encoders &amp; predictor frozen</p>
+            <a class="encoder-entry" href="#mix-05-rm" aria-haspopup="dialog"><i data-icon="plus"></i><span data-zh="自由搭配">Mix encoders</span></a>
+          </div>
+        </div>
+        <div class="entry">
+          <button class="solid" data-do="quiz">
+            <i data-icon="guess"></i><span data-zh="猜猜哪边是原装视觉">Spot the original</span
+            ><i data-icon="arrow"></i></button
+          ><a class="under go-next" href="#tasks">
+            <span data-zh="切换任务">Pick what matters</span><i data-icon="down"></i>
+          </a>
+        </div>
+      </section>
+      <section id="tasks" class="chapter" aria-labelledby="tasks-title"></section>
+      <section id="decisions" class="chapter" aria-labelledby="decisions-title"></section>
+      <section id="calibration" class="chapter" aria-labelledby="calibration-title"></section>
+      <section id="explore" class="chapter" aria-labelledby="explore-title"></section>
+      <section id="research" class="resources" aria-labelledby="resources-title">
+        <button class="wrong-link" data-do="wrong">
+          <span class="twins" id="twins" aria-hidden="true"></span>
+          <span><span class="micro" data-zh="PushT · 换错一张图">PushT · One wrong image</span>
+          <b data-zh="给一只眼睛看错的 T 块">Show one eye the wrong T</b></span>
+          <i data-icon="arrow"></i>
+        </button>
+        <div class="references">
+          <h2 class="micro" id="resources-title" data-zh="论文与代码">Research &amp; code</h2>
+          <p class="paper-name">World Models Beyond Native Encoders</p>
+          <p class="paper-subtitle">Guiding Perception and Task Readouts with Frozen Dynamics</p>
+          <div class="file-links">
+            <button class="method-link" data-do="guidance"><span data-zh="方法图解">How it works</span><i data-icon="arrow"></i></button>
+            <a id="code-link" href="demo-code.zip" download="demo-code.zip"><span data-zh="演示源码">Demo code</span><i data-icon="download"></i></a>
+          </div>
+        </div>
+      </section>
+      <footer>
+        <div class="footer-info">
+          <div id="contact"></div>
+          <span data-zh="仿真回放 · 真实执行状态重绘">Simulation replays · Rendered from recorded states</span>
+        </div>
+        <div class="footer-actions">
+          <button data-do="csv"><i data-icon="download"></i><span data-zh="换眼 · 300 条记录">Vision · 300 rows</span></button>
+          <a href="NOTICE.txt" download="NOTICE.txt"><span data-zh="许可与署名">Licenses</span></a>
+          <a href="#top"><span data-zh="返回顶部">Back to top</span><i data-icon="down"></i></a>
+        </div>
+      </footer>
+    </main>
+    <dialog id="modal" aria-labelledby="mtitle">
+      <div id="content"></div>
+      <button class="x" aria-label="Close" data-do="close"><i data-icon="close"></i></button>
+    </dialog>
+    <div class="visually-hidden" aria-live="polite" id="announce"></div>
+    <noscript>Enable JavaScript to play the recorded trials.</noscript>
+  </body>
+</html>
