@@ -1,0 +1,94 @@
+{
+  "all": {
+    "status": "passed",
+    "inventory": "all",
+    "live": false,
+    "all_examples": false,
+    "miniature_fit": false,
+    "complete_live_cohorts": false,
+    "steps": [
+      {
+        "name": "unit tests",
+        "seconds": 3.131626434998907
+      },
+      {
+        "name": "paper and historical rows",
+        "seconds": 9.274804153001242
+      },
+      {
+        "name": "diagnostics and S5",
+        "seconds": 7.5112627599992265
+      },
+      {
+        "name": "3D readout re-fit and replay",
+        "seconds": 4.9484277570009
+      },
+      {
+        "name": "geometry",
+        "seconds": 3.342338390000805
+      }
+    ],
+    "matching_interaction_px": 2.043563572573625,
+    "matching_C_minus_Y_px": -0.26485225859640843
+  },
+  "audit": {
+    "status": "passed",
+    "inventory": "audit",
+    "live": false,
+    "all_examples": false,
+    "miniature_fit": false,
+    "complete_live_cohorts": false,
+    "steps": [
+      {
+        "name": "unit tests",
+        "seconds": 3.4039992580001126
+      },
+      {
+        "name": "paper and historical rows",
+        "seconds": 9.8144210929986
+      },
+      {
+        "name": "diagnostics and S5",
+        "seconds": 8.035746395999013
+      },
+      {
+        "name": "3D readout re-fit and replay",
+        "seconds": 5.251548909000121
+      }
+    ],
+    "matching_interaction_px": 2.043563572573625,
+    "matching_C_minus_Y_px": -0.26485225859640843
+  },
+  "core": {
+    "status": "passed",
+    "inventory": "core",
+    "live": false,
+    "all_examples": false,
+    "miniature_fit": false,
+    "complete_live_cohorts": false,
+    "steps": [
+      {
+        "name": "unit tests",
+        "seconds": 8.525052742999833
+      },
+      {
+        "name": "paper and historical rows",
+        "seconds": 9.723702365999998
+      },
+      {
+        "name": "diagnostics and S5",
+        "seconds": 7.205430912999873
+      },
+      {
+        "name": "3D readout re-fit and replay",
+        "seconds": 4.914205655999467
+      },
+      {
+        "name": "geometry",
+        "seconds": 3.244926981999015
+      }
+    ],
+    "matching_interaction_px": 2.043563572573625,
+    "matching_C_minus_Y_px": -0.26485225859640843
+  }
+}

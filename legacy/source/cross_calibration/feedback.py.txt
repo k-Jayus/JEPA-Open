@@ -1,0 +1,27 @@
+"""Only the decision inputs and provenance manifest are opened in this job."""
+from policy import *
+from contrasts import DESIGN
+
+@t.inference_mode()
+def run(split):
+    rank=int(os.environ['EXP_GPU']);size=int(os.environ['EXP_SIZE']);d=locked(split);stamp=sha(OUT/'state'/f'{split}.json')
+    assert d['split']==split and d['policies']==roles(split) and d['design']==DESIGN
+    verify(d['code']);assert d['source']==pinned()
+    root=OUT/'data'/split;meta=rows(root/'manifest.csv');n=d['n'];assert len(meta)==n
+    predictor=Predictor();assert predictor.weights==d['weights'];start=time.time();count=0;forecasts=0
+    for i in [*range(rank,n,size),*range(n)]:
+        path=root/'choices'/f'{i:05d}.npz';rec=path.with_suffix('.json');dispatch=root/'dispatch'/f'{i:05d}.jsonl'
+        if rec.exists():continue
+        with ticket(path.with_suffix('.lock')) as own:
+            if not own or rec.exists():continue
+            r=meta[i];seed=int(r['seed']);assert seed==d['first']+i and int(r['index'])==i
+            inp=root/'inputs'/path.name;assert sha(inp)==r['input'];x=load(inp)
+            assert digest(x['rgb0'])==r['start'] and digest(x['rgbg'])==r['goal'] and digest(x['action'])==r['command']
+            t0=time.time()
+            with write(dispatch) as fp:z=predictor.decide(x,seed,d['policies'],fp)
+            save(path,index=i,**z);nb=len(z['prediction']);dur=time.time()-t0
+            dump(rec,dict(index=i,seed=seed,split=split,lock=stamp,input=r['input'],sha256=sha(path),dispatch=sha(dispatch),policies=len(d['policies']),banks=nb,forecasts=64*nb,seconds=dur,forecast_seconds=sum(z['forecast_time']),**measure_info()))
+            count+=1;forecasts+=64*nb
+            if count==1 or count%4==0:print(utc(),split,rank,'count',count,'case',i,'seconds',round(dur,2),'total',round(time.time()-start,1),'banks',nb)
+    verify(d['code']);event('decisions',split=split,lock=stamp,count=count,forecasts=forecasts,elapsed=time.time()-start,**predictor.verify())
+if __name__=='__main__':run(sys.argv[1])

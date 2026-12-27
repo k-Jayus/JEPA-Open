@@ -1,0 +1,96 @@
+"""Encode each observed image just once per front end. No physical outcomes or actions."""
+
+import json
+from time import monotonic
+
+import numpy as np
+import torch
+
+from .frozen_interface_check import digest
+from .mw_frozen_data import save, write_json
+from .mw_frozen_model import tensor
+from .mw_reach_data import DST, TASKS
+from .mw_reach_front import KEYS, ROUTES, build, encode
+from .run import sha
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def restore(tag, field):
+    p = DST / f"front_{tag}.npz"
+    assert sha(p) == read(DST / "front.json")[tag]["file"]
+    with np.load(p) as x:
+        return [tensor(x[k]) for k in field]
+
+
+@torch.inference_mode()
+def main():
+    start = monotonic()
+    meta = read(DST / "front.json")
+    assert meta["data"] == sha(DST / "data.json")
+    spec = read(DST / "data.json")
+    pictures = []
+    for task in TASKS:
+        path = DST / f"{task}_input.npz"
+        assert sha(path) == spec["test"][task]
+        pictures.append(np.load(path)["images"])
+    rgb = np.stack(pictures).reshape(-1, 224, 224, 3)
+    assert len(rgb) == 192
+    outputs = {}
+    for k in KEYS:
+        net = build(k)
+        assert digest(net) == meta[k]["net"]
+        mean, w = restore(k, ("mu", "w"))
+        x = torch.cat([encode(k, net, q) for q in np.split(rgb, 12)])
+        h = (x - mean) @ w
+        assert torch.isfinite(h).all()
+        outputs[k] = h.cpu().numpy().reshape(2, 48, 2, -1)
+        if k in ("D", "J"):
+            outputs[k + "_raw"] = x.cpu().numpy().reshape(2, 48, 2, -1)
+        assert digest(net) == meta[k]["net"]
+        print(k, round(monotonic() - start, 1))
+        del net, mean, w, x, h
+    outputs["perm"] = np.random.default_rng(26121994).permutation(1024)
+    path = DST / "features.npz"
+    save(path, **outputs)
+    write_json(
+        DST / "features.json",
+        {
+            "code": sha(__file__),
+            "front": sha(DST / "front.json"),
+            "file": sha(path),
+            "seconds": monotonic() - start,
+            "keys": KEYS,
+            "routes": ROUTES,
+        },
+    )
+
+
+def restored(backend, task):
+    meta = read(DST / "features.json")
+    path = DST / "features.npz"
+    assert meta["file"] == sha(path) and meta["front"] == sha(DST / "front.json")
+    idx = TASKS.index(task)
+    mu, basis = restore(backend, ("mu", "basis"))
+    with np.load(path) as x:
+        out = {"raw": tensor(x[backend + "_raw"][idx])}
+        for name, k in [
+            ("DD", backend),
+            ("MM", "M"),
+            ("VV", "V"),
+            ("RND", "R"),
+            ("PERM", "M"),
+        ]:
+            z = tensor(x[k][idx])
+            if name == "PERM":
+                z = z[..., x["perm"]]
+            out[name] = mu + z @ basis
+    out["MEAN"] = mu.expand_as(out["raw"])
+    assert set(out) == set(ROUTES)
+    return {k: v.reshape(48, 2, 256, 384) for k, v in out.items()}
+
+
+if __name__ == "__main__":
+    main()

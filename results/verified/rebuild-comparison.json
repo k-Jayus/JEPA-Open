@@ -1,0 +1,70 @@
+{
+  "basis.npz/mu": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "basis.npz/U": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "basis.npz/gain": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "basis.npz/L": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "basis.npz/eigen": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "basis.npz/c": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "geometry.npz/L": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "geometry.npz/c": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "V.npz/mu": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "V.npz/weight": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "M.npz/mu": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "M.npz/weight": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "probe.npz/coef": {
+    "max_abs": 7.947600936475396e-05,
+    "relative": 3.7971452767746544e-07
+  },
+  "probe.npz/intercept": {
+    "max_abs": 2.036921102899214e-07,
+    "relative": 5.292981289956392e-10
+  },
+  "probe.npz/penalty": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  },
+  "grid.pt/grid": {
+    "max_abs": 1.8189894e-12,
+    "relative": 1.5236080724044557e-13
+  },
+  "grid.pt/bias": {
+    "max_abs": 0.0,
+    "relative": 0.0
+  }
+}

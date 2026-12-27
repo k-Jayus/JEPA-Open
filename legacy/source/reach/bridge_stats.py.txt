@@ -1,0 +1,107 @@
+"""Read-only statistics for the paired functional and planning tests."""
+import csv
+from pathlib import Path
+import numpy as np
+
+P=Path(__file__).resolve().parent/'audit/calibrated_transfer'
+
+
+def write(path, data):
+    with path.open('w',encoding='utf-8-sig',newline='') as f:
+        w=csv.DictWriter(f,fieldnames=list(data[0]));w.writeheader();w.writerows(data)
+
+
+def read_csv(path):
+    with path.open(encoding='utf-8-sig') as f:
+        return list(csv.DictReader(f))
+
+
+def boot(groups,seed=261219993,draws=20000):
+    _,idx=np.unique(np.asarray(groups),return_inverse=True)
+    idx=idx.reshape(-1);n=int(idx.max()+1)
+    wt=np.random.default_rng(seed).multinomial(n,np.full(n,1./n),size=draws)[:,idx]
+    return wt/wt.sum(1,keepdims=True)
+
+
+def ci(x):
+    return tuple(map(float,np.percentile(np.asarray(x),[2.5,97.5])))
+
+
+def score(task, p):
+    # task [layout,marker,3], p [layout,hand,marker,3].
+    s=task[:,1]-task[:,0]
+    dr=p[:,:,1]-p[:,:,0]
+    d=np.linalg.norm(s,axis=-1)
+    assert (d>0).all()
+    proj=(dr*s[:,None]).sum(-1)/d[:,None]
+    m=dr.mean(1);v=(p[:,1]-p[:,0]).mean(1);u=(dr[:,1]-dr[:,0])/2
+    eng=lambda x:np.square(x).sum(-1)
+    e=np.linalg.norm(p-task[:,None],axis=-1)
+    rev=np.linalg.norm(p-task[:,None,::-1],axis=-1)
+    return dict(both=(proj>0).all(1).astype(int), all_closer=(e<rev).all((1,2)).astype(int),
+                cm=100*e.mean((1,2)), ties=(proj==0).sum(1), truth=eng(s),
+                marker=eng(m),hand=eng(v),inter=eng(u),dot=(s*m).sum(-1))
+
+
+def recovery(z, w):
+    total=w@(z['marker']+z['hand']+z['inter']);dot=w@z['dot'];truth=w@z['truth']
+    return (100*(2*dot-total)/truth,100*np.maximum(0,dot)**2/(np.maximum(total,1e-40)*truth))
+
+
+def fields(z):
+    q=np.ones(len(z['both']))
+    raw,upper=recovery(z,q)
+    target=z['marker'].sum();nuisance=z['hand'].sum();ix=z['inter'].sum()
+    return dict(both=int(z['both'].sum()),closer=int(z['all_closer'].sum()),ties=int(z['ties'].sum()),
+                cm=z['cm'].mean(),raw=raw,upper=upper,hand=100*nuisance/z['truth'].sum(),
+                selection=100*target/(target+nuisance+ix),
+                direction=100*max(0,z['dot'].sum())**2/(max(1e-40,target)*z['truth'].sum()))
+
+
+def evaluate(root):
+    pred=np.load(root/'predictions.npz')
+    heads=[*'MDV','MD','MV','DV','MDV','reverse','direct',*[f'shuffle{i}' for i in range(5)]]
+    w=boot(range(128),617341300)
+    summaries=[];cases=[];differences=[];alltests=[]
+    for batch in ['old','side','new']:
+        for t in ['reach','reach-wall']:
+            lab=pred[f'{batch}_{t}_goal']
+            groups={}
+            for name in heads:
+                y=pred[f'{batch}_{t}_{name}']
+                assert y.shape==(3,128,2,2,3)
+                details=[score(lab,p) for p in y]
+                groups[name]=details
+                tag=dict(batch=batch,task=t,head=name)
+                for f,d in zip('MDV',details,strict=True):
+                    summaries.append({**tag,'front':f,**fields(d)})
+                mask=np.array([d['both'] for d in details]);closer=np.array([d['all_closer'] for d in details])
+                test={**tag,'MD':mask[:2].prod(0).sum(),'MDV':mask.prod(0).sum(),
+                      'all_closer_MDV':closer.prod(0).sum(),'any':mask.max(0).sum()}
+                alltests.append(test)
+                for i in range(128):
+                    cases.append({**tag,'id':i,**dict(zip('MDV',mask[:,i],strict=True)),
+                                  **{f'cm_{k}':d['cm'][i] for k,d in zip('MDV',details,strict=True)},
+                                  'same3':mask[:,i].prod(),'closest3':closer[:,i].prod()})
+            def compare(k,a,b,ref,metric,orientation=1.):
+                v=orientation*(np.asarray(a,float)-np.asarray(b,float))
+                lo,hi=ci(w@v)
+                differences.append(dict(batch=batch,task=t,front=k,contrast='MDV-'+ref,unit=metric,
+                                         delta=v.mean(),lo=lo,hi=hi))
+            for i,k in enumerate('MDV'):
+                x=groups['MDV'][i]
+                for ref in dict.fromkeys(('MDV'.replace(k,''),k,'MD','shuffle')):
+                    for m in ['cm','both','all_closer']:
+                        y=groups[ref][i][m] if ref!='shuffle' else np.mean([groups[f'shuffle{j}'][i][m] for j in range(5)],0)
+                        compare(k,x[m],y,ref,m,1 if m=='cm' else 100)
+                if k=='V':
+                    y=groups['MD'][i]
+                    vals=recovery(x,w)[0]-recovery(y,w)[0];lo,hi=ci(vals)
+                    differences.append(dict(batch=batch,task=t,front=k,contrast='MDV-MD',unit='recovery',
+                                             delta=fields(x)['raw']-fields(y)['raw'],lo=lo,hi=hi))
+            joint=lambda name:np.prod([d['both'] for d in groups[name]],0)
+            for ref in ('MD','shuffle'):
+                y=joint(ref) if ref=='MD' else np.mean([joint(f'shuffle{j}') for j in range(5)],0)
+                compare('all3',joint('MDV'),y,ref,'both',100)
+    return {'readouts':summaries,'joint':alltests,'contrasts':differences,'per_layout':cases}
+

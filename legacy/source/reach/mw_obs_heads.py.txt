@@ -1,0 +1,146 @@
+"""Reference-only calibration, separating consensus and between-encoder penalties."""
+
+import numpy as np
+
+from .mw_obs_analysis import SIDE, side_hash
+from .mw_obs_select import TASKS, G, O, R, read, save
+from .run import sha
+
+
+def prediction(z, b):
+    return z @ b[:-1] + b[-1]
+
+
+def direct(values):
+    return np.vstack([values - values.mean(0), values.mean(0)])
+
+
+def regularization(x):
+    return 0.01 * np.square(x - x.mean(0)).sum() / len(x)
+
+
+def linear(x, y, lam):
+    h = x - x.mean(0)
+    b = np.linalg.solve(h.T @ h + lam * np.eye(h.shape[1]), h.T @ (y - y.mean(0)))
+    return np.vstack([b, y.mean(0) - x.mean(0) @ b])
+
+
+def paired(x, z, y, lam):
+    means = (x + z) / 2
+    diff = (x - z) / 2
+    c = means - means.mean(0)
+    b = np.linalg.solve(
+        c.T @ c + diff.T @ diff + lam * np.eye(c.shape[1]), c.T @ (y - y.mean(0))
+    )
+    p = np.vstack([b, y.mean(0) - means.mean(0) @ b])
+    joint = linear(np.vstack([x, z]), np.vstack([y, y]), 2 * lam)
+    np.testing.assert_allclose(p, joint, atol=1e-10, rtol=0)
+    left = (
+        np.square(prediction(x, p) - y).sum() + np.square(prediction(z, p) - y).sum()
+    ) / 2
+    right = np.square(prediction(means, p) - y).sum() + np.square(diff @ b).sum()
+    np.testing.assert_allclose(left, right, atol=1e-10, rtol=0)
+    return p, {
+        "normal_eq_max": float(abs(joint - p).max()),
+        "identity_error": float(abs(left - right)),
+        "lambda": float(lam),
+        "n": len(x),
+    }
+
+
+def anchor_check(reference):
+    # Rebuild the raw feature ridge solution from independently reencoded anchor pairs.
+    f = SIDE / "original_M.npz"
+    assert sha(f) == read(f.with_suffix(".json"))["sha"]
+    x = np.load(f)["x"].astype("d").mean(1)
+    mu = x.mean(0)
+    x = x - mu
+    lam = regularization(x)
+    a = np.linalg.solve(x @ x.T + lam * np.eye(len(x)), reference[:-1])
+    fused = x.T @ a
+    with np.load(R / "front_M.npz") as bank:
+        w = bank["w"].astype(float)
+        orig_mu = bank["mu"].astype(float)
+    assert sha(R / "front_M.npz") == read(R / "front.json")["M"]["file"]
+    online = w @ reference[:-1]
+    return {
+        "raw": sha(f),
+        "max_mu": float(np.max(np.abs(mu - orig_mu))),
+        "relative_error": float(
+            np.linalg.norm(fused - online) / np.linalg.norm(online)
+        ),
+        "scale": float(np.sqrt(lam / 0.01)),
+        "sum_weights": float(abs(w.sum(1)).max()),
+    }
+
+
+def main():
+    meta = {
+        "code": sha(__file__),
+        "plan": sha(O / "READOUT.md"),
+        "side": str(SIDE),
+        "parent": sha(SIDE / "SHA256SUMS"),
+        "inputs": {},
+    }
+
+    def asset(name):
+        meta["inputs"][name] = side_hash(name)
+        return np.load(SIDE / name)
+
+    # Extract only the reference part of the supplied metadata.
+    t = asset("targets.npz")
+    np.testing.assert_array_equal(
+        t["reference_hand"], np.load(G / "reference_hand.npz")["hand"]
+    )
+    uv = np.concatenate(
+        [np.load(R / (task + "_index.npz"))["vectors"] for task in TASKS]
+    )
+    np.testing.assert_array_equal(t["reference_vec"], uv)
+    ref = direct(np.column_stack([t["reference_hand"][:, :, :3].mean(1), uv[:, 3:]]))
+    heads = {
+        "hand": ref[:, :3],
+        "direct": ref[:, 3:],
+        "object": direct(uv[:, :2]),
+        "reverse": ref[:, :3].copy(),
+    }
+    heads["reverse"][:-1] *= -1
+    meta["anchor_check"] = anchor_check(ref)
+    assert meta["anchor_check"]["relative_error"] < 0.0001
+    calibration = {
+        k: np.concatenate(
+            [asset(f"coef_{k}_ref_{task}.npz")["h"] for task in TASKS]
+        ).astype("d")
+        for k in ("D", "M")
+    }
+    y = np.concatenate([t[f"ref_{task}_marker"] for task in TASKS])
+    assert y.shape == (1024, 2, 3)
+    np.testing.assert_array_equal(y[:, 0], uv[:, 3:])
+    for j, task in enumerate(TASKS):
+        pi = t[f"ref_{task}_perm"]
+        assert len(np.unique(pi)) == 512 and (pi != np.arange(512)).all()
+        np.testing.assert_array_equal(
+            y[j * 512 : (j + 1) * 512, 0][pi], y[j * 512 : (j + 1) * 512, 1]
+        )
+    archive = {**dict(asset("heads.npz")), **dict(asset("pooled.npz"))}
+    np.testing.assert_allclose(ref, archive["values"], rtol=0, atol=1e-12)
+    for tag, subset in [("natural", [0]), ("apart", [1]), ("pooled", [0, 1])]:
+        goals = y[:, subset].reshape(-1, 3)
+        features = {k: w[:, subset].reshape(-1, 1024) for k, w in calibration.items()}
+        for k, m in features.items():
+            solo = linear(m, goals, regularization(m))
+            np.testing.assert_allclose(
+                solo, archive[k + "_" + tag][:, 3:], atol=1e-10, rtol=0
+            )
+            heads[k + "_" + tag] = solo
+        x = features["M"]
+        z = features["D"]
+        lam = (regularization(x) + regularization(z)) / 2
+        heads["avg_" + tag] = (heads["M_" + tag] + heads["D_" + tag]) / 2
+        heads["code_" + tag] = linear((x + z) / 2, goals, lam)
+        heads["joint_" + tag], meta[tag] = paired(x, z, goals, lam)
+        print(tag, meta[tag], flush=True)
+    save("heads", heads, meta)
+
+
+if __name__ == "__main__":
+    main()

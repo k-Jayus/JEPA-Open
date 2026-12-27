@@ -1,0 +1,27 @@
+{
+ "Q2048": {
+  "units": 2048,
+  "draws": 20000,
+  "sha256_le_i8": "694ec712488b4f2d174cf62d9f793baeb1e1a423a83ae0f3518fd679eea1fe52"
+ },
+ "P2048": {
+  "units": 2048,
+  "draws": 20000,
+  "sha256_le_i8": "01fea13254565c7c61821148d73a0ffe25be4f72707377b3cdf1ba0738e72e35"
+ },
+ "F1024": {
+  "units": 1024,
+  "draws": 20000,
+  "sha256_le_i8": "2dc50b198ce5049f697c34ac2e084f8d75f833669c400f1d4eeecc94a28e86d8"
+ },
+ "X512": {
+  "units": 512,
+  "draws": 20000,
+  "sha256_le_i8": "40feb2efc838532780393c4ba24bf94ec2df722c33e16aa2289d55293c4f641b"
+ },
+ "L512": {
+  "units": 512,
+  "draws": 20000,
+  "sha256_le_i8": "4ebd7b25067d11bdbc7a3a88806e990ea72091e2f3227d68a0ba8e82ec98d7f3"
+ }
+}

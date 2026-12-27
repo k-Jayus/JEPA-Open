@@ -1,0 +1,80 @@
+"""MM interface to the released DINO-WM. No training and no access to outcome files."""
+from log21 import BACK,EX,ROOT,load,sha,rows,PLAN,np,time,log,digest,CODE,identity,dump
+from vision import t,features,start,finish,gpu,cpu,normalize,pixels,measure_info
+from pilot_feedback import Controller
+from pool import static
+from deploy.factor import Separate, Pair
+from deploy.backward import Backward
+from pilot_physics import physical, norm
+from protocol_checks import h_read_controls
+
+class Adapter(Controller):
+    def __init__(self):
+        files={p['path']:p['sha256'] for p in rows(PLAN/'sources.csv')}
+        self.hashes={}
+        for k in ('v1/fit/reference/M_basis.npz','v1/fit/updates/real_3.npz','v1/fit/metric/main.npz',
+                  'backward-response/scratch/pair_DM_real3.pt',*['backward-response/deploy/weights/'+x+'.pt' for x in ('grid','DM_roll','pair_DM_roll','pair_DM_last')]):
+            self.hashes[k]=sha(EX/k);assert self.hashes[k]==files['experiments/'+k],k
+        self.net=start('M');self.tau=self.net.tau
+        self.Q=gpu(load(EX/'v1/fit/reference/M_basis.npz','deployed_Q')['deployed_Q'])
+        self.coefs={'real':gpu(load(EX/'v1/fit/updates/real_3.npz','coef')['coef'])}
+        self.mats=[gpu(a).double() for a in static()]
+        self.heads={'roll':Separate(),'real3':Separate(),'last':Separate('last'),'joint':Backward()}
+        self.heads['real3'].net.load_state_dict(t.load(BACK/'scratch/pair_DM_real3.pt',map_location='cpu',weights_only=True))
+        for h in self.heads.values():h.cuda().eval().requires_grad_(False)
+        assert all(self.heads[k].steps==(0,2,4) for k in ['roll','real3','joint'])
+        assert self.heads['last'].steps==(4,4,4)
+        self.timer=[];self.batch=32
+    def coordinate(self,rgb,side):
+        assert side in ('0','+')
+        return self.encode(rgb,{'0':'base','+':'real'}[side])
+    def forecast(self,patch,proprio,bank):
+        assert bank.shape==(64,25,2) and patch.shape==(1,196,384)
+        cmd=gpu(bank).reshape(64,5,10);p=normalize(proprio).reshape(1,1,4)
+        last=[];body=[];trajectories=[]
+        for u in cmd.split(self.batch):
+            v,q=self.net.rollout(patch[:,None].expand(len(u),1,196,384).contiguous(),p.expand(len(u),1,4).contiguous(),u)
+            assert v.shape==(len(u),6,196,384)
+            trajectories.append((v[:,1:].flatten(-2)-self.net.mu)@self.net.U)
+            last.append(v[:,-1].contiguous());body.append(q[:,-1].contiguous())
+        return (t.cat(trajectories)[None],t.cat(last),t.cat(body))
+    def published(self,pred,goal,propg):
+        _,y,p=pred;g=goal[0].expand(64,-1,-1);pg=normalize(propg).expand(64,-1)
+        body=self.net.wm.encode_proprio(pg[:,None])[:,0]
+        parts=t.stack(((y-g).square().mean((-2,-1)),(p-body).square().mean(-1)),1)
+        assert parts.shape==(64,2)
+        return parts.sum(1),parts,body[0]
+    def score(self,code,x,goal,pred,propg=None,cache=None):
+        # cache contains only candidate vectors at this exact observation, never a goal.
+        if cache is None:cache={}
+        if code not in ('O','T'):h_read_controls(code,propg is not None)
+        else:assert propg is None
+        g=goal[1];u=pred[0];aux={}
+        if code in ('P0','P+'):
+            cost,aux['parts'],aux['goalbody']=self.published(pred,goal,propg);cost=cost[:,None]
+        elif code in ('A','D','G'):
+            d=u[0,:,-1].double()-g.double()
+            cost=(d@self.mats[int(code=='G')]).square().sum(-1,keepdim=True)
+        else:
+            with t.backends.cudnn.flags(enabled=True,benchmark=False,deterministic=False,allow_tf32=False):
+                if code=='R':cost=self.heads['joint'](x,g,u)['cost'][0]
+                else:
+                    k={'B':'real3','C':'roll','E':'real3','F':'roll','T':'roll','O':'roll','K':'last'}[code];h=self.heads[k]
+                    if k not in cache:cache[k]=h.candidates(x,u)
+                    a=cache[k];b=h.target(x,g);cost=h.select(a,b)['cost'][0]
+                    aux={'v':a[0],'g':b[0,0]}
+        assert cost.shape in [(64,2),(64,1)]
+        return cost,aux
+    def receipt(self):
+        return dict(**finish(self.net),files=self.hashes,batch=self.batch,precision='fp32 no matmul TF32, frozen predictor native cudnn, M and readout cudnn TF32 off, static and act fp64',gradients=t.is_grad_enabled())
+
+def compare(a,b,name,limit=1.e-4,selection=False):
+    a,b=np.asarray(a),np.asarray(b);assert a.shape==b.shape,(name,a.shape,b.shape)
+    delta=a.astype('f8')-b.astype('f8')
+    rel=float(np.linalg.norm(delta)/max(1.,np.linalg.norm(b.astype('f8'))));mx=float(np.max(np.abs(delta)))
+    assert rel<=limit,(name,rel,mx)
+    result=dict(relative=rel,maximum=mx)
+    if selection:
+        np.testing.assert_array_equal(a.argmin(0),b.argmin(0),err_msg=name)
+        result.update(choice=a.argmin(0).tolist(),gap=(np.diff(np.sort(a,axis=0)[:2],axis=0)[0]).tolist())
+    return result

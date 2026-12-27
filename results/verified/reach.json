@@ -1,0 +1,173 @@
+{
+  "max_coefficient_errors": {
+    "M": 0.0,
+    "D": 0.0,
+    "V": 0.0,
+    "MD": 0.0,
+    "MV": 4.676814491233472e-15,
+    "DV": 0.0,
+    "MDV": 2.0816681711721685e-15,
+    "shuffle0": 9.992007221626409e-16,
+    "shuffle1": 0.0,
+    "shuffle2": 0.0,
+    "shuffle3": 9.159339953157541e-16,
+    "shuffle4": 0.0
+  },
+  "static_layout_fit_rows": 1792,
+  "elite_sets": 6912,
+  "source": "archived features, planner predictions and simulator states",
+  "reach": {
+    "raw/48": {
+      "end_cm": 5.180480204299876,
+      "stop15_cm": 13.302585012516715,
+      "ever": 40,
+      "terminal": 20
+    },
+    "raw/42": {
+      "end_cm": 5.2118145499662525,
+      "stop15_cm": 13.479578419335429,
+      "ever": 34,
+      "terminal": 17
+    },
+    "raw_hold/48": {
+      "end_cm": 29.553525537815062,
+      "stop15_cm": 13.302585012516715,
+      "ever": 2,
+      "terminal": 0
+    },
+    "raw_hold/42": {
+      "end_cm": 30.2912445700551,
+      "stop15_cm": 13.479578419335429,
+      "ever": 2,
+      "terminal": 0
+    },
+    "M/48": {
+      "end_cm": 6.082651962785509,
+      "stop15_cm": 13.038039935624141,
+      "ever": 32,
+      "terminal": 12
+    },
+    "M/42": {
+      "end_cm": 6.010175628716295,
+      "stop15_cm": 13.253362902527597,
+      "ever": 28,
+      "terminal": 10
+    },
+    "M_hold/48": {
+      "end_cm": 28.568095261895305,
+      "stop15_cm": 13.038039935624141,
+      "ever": 4,
+      "terminal": 0
+    },
+    "M_hold/42": {
+      "end_cm": 29.52973890571528,
+      "stop15_cm": 13.253362902527597,
+      "ever": 3,
+      "terminal": 0
+    },
+    "reach/JEPA/D": [
+      2.614793289786131,
+      0.8285358953133751
+    ],
+    "reach/kin/D": [
+      2.517613331582745,
+      0.8589083932068592
+    ],
+    "reach/JEPA/M": [
+      2.8577048595224466,
+      0.7975819717525652
+    ],
+    "reach/kin/M": [
+      2.830883043552975,
+      0.8656063464431444
+    ],
+    "reach/JEPA/V": [
+      2.5140300959372266,
+      0.6654538729441456
+    ],
+    "reach/kin/V": [
+      2.473326629101907,
+      0.6785349223749434
+    ],
+    "reach-wall/JEPA/D": [
+      1.3885218153898577,
+      0.47260318916611976
+    ],
+    "reach-wall/kin/D": [
+      1.1056549810262446,
+      0.4689932496365122
+    ],
+    "reach-wall/JEPA/M": [
+      1.3919982078095867,
+      0.42993313072842865
+    ],
+    "reach-wall/kin/M": [
+      1.3526168632884819,
+      0.4401050565458989
+    ],
+    "reach-wall/JEPA/V": [
+      1.1711401132574906,
+      0.45441748613754135
+    ],
+    "reach-wall/kin/V": [
+      1.2984255354039147,
+      0.4925308551828429
+    ],
+    "layouts/reach/M": [
+      53,
+      0
+    ],
+    "layouts/reach/D": [
+      54,
+      1
+    ],
+    "layouts/reach/V": [
+      41,
+      2
+    ],
+    "layouts/reach/MD": [
+      82,
+      9
+    ],
+    "layouts/reach/MV": [
+      80,
+      7
+    ],
+    "layouts/reach/DV": [
+      82,
+      11
+    ],
+    "layouts/reach/MDV": [
+      93,
+      18
+    ],
+    "layouts/reach-wall/M": [
+      59,
+      0
+    ],
+    "layouts/reach-wall/D": [
+      52,
+      1
+    ],
+    "layouts/reach-wall/V": [
+      33,
+      0
+    ],
+    "layouts/reach-wall/MD": [
+      78,
+      11
+    ],
+    "layouts/reach-wall/MV": [
+      68,
+      7
+    ],
+    "layouts/reach-wall/DV": [
+      74,
+      9
+    ],
+    "layouts/reach-wall/MDV": [
+      84,
+      24
+    ]
+  }
+}

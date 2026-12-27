@@ -1,0 +1,212 @@
+"""Single-episode, full-budget integration check with the publisher's exact CEM method."""
+
+import hashlib
+import inspect
+import sys
+from time import monotonic
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from .frozen_interface_check import digest
+from .mw_frozen_check import method
+from .mw_frozen_data import save, write_json
+from .mw_frozen_model import STATS
+from .mw_reach_data import DST, REPO, cfg_for, fix, make_env, play, seeds, start
+from .mw_reach_encode import read, restore, restored
+from .mw_reach_front import build, encode
+from .mw_reach_rank import batch, checked
+from .mw_reach_samples import HORIZONS
+from .run import sha
+
+PLANNER = REPO / "evals/simu_env_planning/planning/planning/planner.py"
+
+
+def frontend(key, route):
+    assert route in ("raw", "DD", "MM", "MEAN")
+    kind = "M" if route == "MM" else key
+    net = None if route == "MEAN" else build(kind)
+    if net is not None:
+        assert digest(net) == read(DST / "front.json")[kind]["net"]
+    if route != "raw":
+        mu, basis = restore(key, ("mu", "basis"))
+        if route != "MEAN":
+            center, w = restore(kind, ("mu", "w"))
+
+    def evaluate(rgb):
+        if route == "MEAN":
+            value = mu[None]
+        else:
+            x = encode(kind, net, rgb[None])
+            value = x if route == "raw" else mu + ((x - center) @ w) @ basis
+        return value.view(1, 256, 384)
+
+    return evaluate
+
+
+def cem_planner(rng, cost):
+    plan = method(PLANNER, "CEMPlanner", "plan")
+    # The decorator belongs to torch. Supply the named result to the actual method.
+    inspect.unwrap(plan).__globals__["PlanningResult"] = SimpleNamespace
+    return SimpleNamespace(
+        plan=plan,
+        horizon=6,
+        iterations=15,
+        num_samples=300,
+        action_dim=20,
+        var_scale=1.0,
+        device=torch.device("cuda"),
+        local_generator=rng,
+        max_norms=None,
+        num_elites=10,
+        momentum_mean=0.0,
+        momentum_std=0.0,
+        distribute_planner=False,
+        decode_each_iteration=False,
+        num_act_stepped=3,
+        cost_function=cost,
+        unroll=lambda *args, **kwargs: None,
+    )
+
+
+def verify_noise(costs, commands):
+    rng = torch.Generator(device="cuda").manual_seed(1)
+    h = hashlib.sha256()
+    steps = []
+    for k, length in enumerate(HORIZONS):
+        mean = torch.zeros(length, 20, device="cuda")
+        std = torch.ones_like(mean)
+        for loss in costs[k]:
+            noise = torch.randn(length, 300, 20, device="cuda", generator=rng)
+            h.update(noise.cpu().numpy().tobytes())
+            trials = mean[:, None] + std[:, None] * noise
+            trials[:, 0] = mean
+            elite = trials[
+                :, torch.topk(-torch.as_tensor(loss, device="cuda"), 10).indices
+            ]
+            mean, std = elite.mean(1), elite.std(1)
+        steps.append(mean[:3].reshape(-1, 4).cpu())
+    actions = torch.cat(steps)[:99] * torch.tensor(STATS["action_std"]) + torch.tensor(
+        STATS["action_mean"]
+    )
+    np.testing.assert_array_equal(actions.numpy(), commands)
+    return h.hexdigest()
+
+
+@torch.inference_mode()
+def main(key, route):
+    t0 = monotonic()
+    task = "reach" if key == "D" else "reach-wall"
+    target = DST / "cem"
+    target.mkdir(exist_ok=True)
+    tag = key + "_" + route
+    assert not (target / f"{tag}.json").exists()
+    w, net, meta = checked(key)
+    cfg = cfg_for(task)
+    env = make_env(cfg)
+    inp = np.load(DST / f"{task}_input.npz")
+    local, ep = seeds(0)
+    s, v = start(env, ep)
+    fix(env, v)
+    images = inp["images"][0]
+    h = inp["hand"][0]
+    np.testing.assert_array_equal(s[:4], h[0])
+    np.testing.assert_array_equal(images[0], env.render())
+    z0, g = restored(key, task)[route][0].split(1)
+    pg = w.prop(h[1:])
+    transform = frontend(key, route)
+    check = float(
+        max(
+            (transform(images[j]) - a).abs().max().item() for j, a in enumerate((z0, g))
+        )
+    )
+    rng = torch.Generator(device="cuda").manual_seed(local)
+    actions = []
+    costs = []
+    states = []
+    ds = []
+    frames = []
+    first = np.load(DST / "samples.npz")["a"][0]
+
+    def objective(a, state):
+        if not costs:
+            np.testing.assert_array_equal(a.transpose(0, 1).cpu().numpy(), first)
+        z, p = state
+        loss = torch.cat(
+            [w.cost(z, p, b, g, pg, True) for b in a.transpose(0, 1).split(batch(key))]
+        )
+        costs.append(loss.detach().clone())
+        return loss
+
+    planner = cem_planner(rng, objective)
+    for j, length in enumerate(HORIZONS):
+        assert (
+            env.elapsed_steps() == 1 + 15 * j
+            and min(6, (env.steps_left() + 1) // 5) == length
+        )
+        # MetaWorldWrapper returns a vertically reversed view with a negative stride.
+        rgb = np.ascontiguousarray(env.render())
+        frames.append(rgb)
+        z = z0 if not j else transform(rgb)
+        p = w.prop(s[None, :4])
+        result = planner.plan(planner, (z, p), steps_left=length)
+        a = result.actions.cpu().reshape(-1, 4) * torch.tensor(
+            STATS["action_std"]
+        ) + torch.tensor(STATS["action_mean"])
+        for u in a.numpy():
+            s, d, done = play(env, u)
+            ds.append(d)
+            actions.append(u)
+            states.append(s)
+            if done:
+                break
+        print(
+            tag,
+            j,
+            length,
+            len(actions),
+            round(monotonic() - t0, 1),
+            torch.cuda.max_memory_allocated() // 2**20,
+            flush=True,
+        )
+    assert len(actions) == 99 and env.elapsed_steps() == 100 and done
+    costs = torch.stack(costs).cpu().numpy().reshape(7, 15, 300)
+    assert np.isfinite(costs).all() and digest(net) == meta["weights"]
+    actions = np.stack(actions)
+    stream = verify_noise(costs, actions)
+    _, v2 = start(env, ep)
+    fix(env, v2)
+    np.testing.assert_array_equal(v, v2)
+    for i, u in enumerate(actions):
+        if i % 15 == 0:
+            np.testing.assert_array_equal(frames[i // 15], env.render())
+        x, d, done = play(env, u)
+        np.testing.assert_array_equal(x, states[i])
+        assert ds[i] == d
+    env.close()
+    path = target / f"{tag}.npz"
+    save(path, actions=actions, cost=costs, states=states, dist=ds, obs=frames)
+    write_json(
+        target / f"{tag}.json",
+        {
+            "task": task,
+            "route": route,
+            "episode": 0,
+            "code": sha(__file__),
+            "planner": sha(PLANNER),
+            "rules": sha(DST / "CEM.md"),
+            "weights": meta["weights"],
+            "out": sha(path),
+            "check_batch": check,
+            "noise": stream,
+            "ever": bool(min(ds) <= 0.05),
+            "success": bool(ds[-1] <= 0.05),
+            "final_cm": float(ds[-1] * 100),
+            "seconds": monotonic() - t0,
+        },
+    )
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

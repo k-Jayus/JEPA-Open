@@ -1,0 +1,122 @@
+"""S7.1-S7.3. Compute the registered queries and the positive controls on identical images."""
+from backend import *
+from reference import raw_pairs
+from variants import *
+
+BUDGETS=[('r%d_%d'%(j,m),j,m) for j in range(5) for m in (64,256,512)]
+WRONG=[f'wrong_{e}{j}' for e in 'MV' for j in range(5)]
+RENUMBER=[f'common_{j}' for j in range(5)]
+MAIN=['raw','DD','MM','VV','VM','MV','mean']
+TARGETS=('MM','VM','MV')
+
+def schedule(small):
+    jobs={role:Q[role] for role in MAIN}
+    for code in ['direct',*WRONG,*RENUMBER]+(['orthogonal','local_M','local_V'] if small else []):
+        for role in TARGETS+tuple(['VV'] if code.startswith('local_') else []):
+            if (code.startswith('wrong_') and code[-2] not in role) or (code.startswith('local_') and code[-1] not in role):continue
+            def name(e):
+                if code=='direct':return e+'_direct'
+                if code in RENUMBER or code=='orthogonal':return e
+                return e+'_'+code if e in code[-2:] else e
+            jobs[role+'_'+code]=tuple(map(name,role))
+    if small:
+        for code,j,m in BUDGETS:
+            for role in ('DD','MM','VV','VM','MV'):jobs[role+'_'+code]=tuple(e+'_'+code for e in role)
+    return jobs
+
+class Reference:
+    def __init__(self,net):
+        self.net=net;self.A,self.Ainv,self.scale=transforms();self.pairs={};self.full={};self.mix={}
+        folder=T16/'fit/reference';orders=load(checked(folder/'orders.npz'));self.orders=gpu(orders['relabel'])
+        for e in 'DMV':
+            raw=raw_pairs(e);self.pairs[e]=t.cat([gpu(raw[i:i+64].copy()).double().mean(1) for i in range(0,len(raw),64)])
+            self.full[e]={k:gpu(x) for k,x in load(checked(folder/f'full_{e}.npz')).items()};del raw
+        # Direct multi-output ridge on the source coordinates. The operator is shared across queries.
+        self.direct={};vals,axes=t.linalg.eigh(self.full['D']['gram']);j=vals>1e-11
+        inv=(axes[:,j]/vals[j].sqrt())@axes[:,j].T
+        for e in 'MV':
+            K=self.full[e]['gram'];v,q=t.linalg.eigh(K);good=v>1e-11
+            assert int(good.sum())==1023
+            self.mix[e]=((q[:,good]*v[good].sqrt())@q[:,good].T)@inv
+            self.direct[e]=t.linalg.solve(K+.01*t.eye(len(K),device='cuda',dtype=K.dtype),self.A)
+        self.pref={}
+        for code,j,m in BUDGETS:
+            self.pref[code]={}
+            for e in 'DMV':
+                d=load(checked(folder/f'{code}_{e}.npz'));np.testing.assert_array_equal(d['ids'],orders['prefix'][j,:m]);self.pref[code][e]={k:gpu(v) for k,v in d.items() if k!='gram'}
+        # A basis permutation with sign reversals. Evaluate rO and UO in double, then undo the ordering for exact FP32 deployment.
+        self.sign=(1-2*(t.arange(1023,device='cuda')%2)).double();self.u=net.U.double();self.uo=self.u.flip(1)*self.sign
+        print('geometry',measure_info(),flush=True)
+
+    def queries(self,x,small):
+        net=self.net;raw=net.visual(x,'raw');z={'D':raw.flatten(1)};h={};ptr={'raw':raw,'D':net.basis(raw),'mean':net.visual(x,'mean')}
+        checks={};by={}
+        for e in 'MV':
+            cam=net.fronts[e];z[e]=features(e,cam.net,x);q=(z[e]-cam.mu)@cam.weight;h[e]=q-q.mean(-1,keepdim=True)
+            r=h[e]@net.L.T/(1./net.tau);ptr[e]=net.basis.expand(r)
+            b=self.full[e];centered=(z[e].double()-b['mu'])/b['tau'];proj=centered@(self.pairs[e]-b['mu']).T/b['tau']
+            direct=proj@self.direct[e];checks[e+'_ridge64']=check(direct,(proj@b['dual'])@self.A,1e-8)
+            ptr[e+'_direct']=net.basis.expand(direct.float());checks[e+'_deployed']=check(ptr[e+'_direct'],ptr[e])
+            for j,order in enumerate(self.orders):
+                reference=h[e].double()@self.A
+                checks[e+'_relabel'+str(j)]=check(h[e].double()[:,order]@self.A[order],reference,1e-8)
+                require(t.equal(h[e][:,order][:,order.argsort()],h[e]),'Lost relabeling')
+                ptr[e+f'_wrong_{e}{j}']=net.basis.expand(h[e][:,order]@net.L.T/(1./net.tau))
+            if small:
+                ptr[e+'_local_'+e]=net.basis.expand((h[e].double()@self.mix[e]@self.A).float())
+                ro=r.double().flip(1)*self.sign
+                checks[e+'_orthogonal']=check(ro@self.uo.T,r.double()@self.u.T,1e-8)
+                require(t.equal((ro*self.sign).flip(1).float(),r),'Lost orthogonal inverse')
+        if small:
+            for code,items in self.pref.items():
+                d=items['D'];lookup=self.pairs['D'][d['ids']]-d['mu']
+                for e,p in items.items():
+                    g=((z[e].double()-p['mu'])/p['tau'])@((self.pairs[e][p['ids']]-p['mu'])/p['tau']).T
+                    v=d['mu']+(g@p['dual'])@lookup;ptr[e+'_'+code]=v.float().reshape(-1,196,384)
+        return ptr,checks
+
+def parts(key):return key.split('_',1)[0]
+
+def diagnostic_inputs(xx):
+    orig=xx['raw'];ref=t.stack([xx[parts(k)] for k in xx],1).double();z=t.stack(list(xx.values()),1).double()
+    def mean(a):return a.square().mean((-1,-2))
+    return dict(input_mse=cpu(mean(z-orig[:,None])),input_change=cpu(mean(z-ref)),input_scale=cpu(mean(ref)))
+
+def compute(data,ii):
+    n=len(ii);small=ii[0]<256;assert (ii[-1]<256)==small
+    xx,tests=ref.queries(pixels(np.concatenate((data['rgb0'],data['rgbg']))),small)
+    routes=schedule(small);assert set(xx)=={k for pair in routes.values() for k in pair}
+    stats={k:np.stack([a[:2*n].reshape(n,2,-1),a[2*n:].reshape(n,2,-1)],1) for k,a in diagnostic_inputs(xx).items()}
+    p=normalize(data['prop0']).reshape(-1,1,4).repeat_interleave(4,0);pg=normalize(data['propg'])
+    u=gpu(data['action']).repeat_interleave(2,0).reshape(-1,5,10)
+    truth_prop=net.wm.encode_proprio(pg[:,:1])[:,None];forecast={};native={};cost={};sha_y=[];reused=0;metric={}
+    for o,patch in xx.items():
+        src=patch[:2*n].repeat_interleave(4,0);ys=[];ps=[]
+        for i in range(0,len(p),bs):
+            sl=slice(i,i+bs);y,q=net.rollout(src[sl,None],p[sl],u[sl]);ys.append(y[:,-1].contiguous());ps.append(q[:,-1].contiguous())
+        y=t.cat(ys).reshape(n,2,4,196,384);q=t.cat(ps).reshape(n,2,4,-1)
+        prop=(q-truth_prop).square().mean(-1)
+        if small and o in ('D','M','V'):
+            r,_=net.cache(y);metric['r_'+o]=cpu(r);metric['p_'+o]=cpu(prop)
+        if o in BASIC:native[o]=y
+        forecast[o]=cpu(t.stack([(y.double()-native[e]).square().mean((-1,-2)) for e in ('raw',parts(o))],-1))
+        sha_y.append(candidates_hash(cpu(y)))
+        for key,(a,b) in routes.items():
+            if o!=a:continue
+            first=key.split('_')[0]
+            if key!=first and routes[first]==(a,b):cost[key]=cost[first];reused+=1;continue
+            target=xx[b][2*n:].reshape(n,2,196,384)
+            visual=t.stack([(y-target[:,None,j:j+1]).square().mean((-2,-1)) for j in [0,1]],dim=2)
+            cost[key]=cpu(visual+prop[:,:,None])
+            if small and key in ('DD','MM','VV','VM','MV'):
+                metric['full_'+key]=cpu(visual);metric['g_'+b]=cpu(net.cache(target)[0])
+        np.testing.assert_array_equal(sha_y[-1],candidates_hash(cpu(y)))
+    costs=np.stack([cost[k] for k in routes],1);require(np.isfinite(costs).all(),'Bad geometry scores')
+    cfg=list(routes);names=list(xx)
+    return dict(**stats,**metric,roles=np.tile(cfg,(n,1)),version=np.tile(names,(n,1)),cost=costs,winner=costs.argmin(-1).astype('i1'),
+         pred_sha=np.stack(sha_y,1),pred_mse=np.stack(list(forecast.values()),1),cmd_hash=candidates_hash(data['action'])),manifest_stats(rollouts=n*len(xx)*8,tests=tests,positive_reuses=reused)
+
+if __name__=='__main__':
+    k,name,b=sys.argv[1:];assert k=='Q';verify('T21');net=start();ref=Reference(net)
+    from vpred import v21
+    v21(net,ref);process(k,name,int(b),compute);net.verify()

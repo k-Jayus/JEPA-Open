@@ -1,0 +1,93 @@
+"""One-step teacher forcing in the native frozen patch model. Never feed back projected predictions inside its rollout."""
+
+from dw_eval_local import np, t, FrozenPatch, checksum, sys, time, OUT
+
+
+@t.inference_mode()
+def fit(branch="real", n="8192", steps="3", mode="ortho", dataset="train"):
+    n = int(n)
+    steps = int(steps)
+    t.set_num_threads(1)
+    t.backends.cuda.matmul.allow_tf32 = False
+    s = FrozenPatch("MM")
+    wm = s.wm
+    ck = checksum(wm)
+    start = time.monotonic()
+    if dataset == "train":
+        with np.load(OUT / "train8192.npz") as f:
+            z, p, u = [t.from_numpy(f[k][:n]).cuda() for k in ("features", "prop", "act")]
+    else:
+        assert dataset == "local"
+        from dw_eval_local import PROPRIO_MEAN, PROPRIO_STD, default_transform, features
+
+        p = (
+            (t.from_numpy(np.load(OUT / "sensor.npy")[:n]).float() - PROPRIO_MEAN) / PROPRIO_STD
+        ).cuda()
+        u = t.from_numpy(np.load("data/P_fresh9127.npz")["cmd"][:n]).cuda()
+        rgb = np.load("data/P_fresh9127.npy", mmap_mode="c")[:n]
+        tr = default_transform(224)
+        z = t.cat(
+            [
+                features(
+                    "M",
+                    s.mobile.net,
+                    tr(
+                        t.from_numpy(rgb[i : i + 32]).flatten(0, 1).cuda().permute(0, 3, 1, 2)
+                        / 255.0
+                    ),
+                )
+                for i in range(0, n, 32)
+            ]
+        ).view(n, 8, -1)
+    z = z - s.mobile.mu
+    h = z @ s.mobile.weight
+    h = h - h.mean(-1, keepdim=True)
+    r = h @ s.L.T / s.sigma
+    Q = t.linalg.qr(
+        (s.mobile.weight - s.mobile.weight.mean(1, keepdim=True))[:, :-1].double(), mode="reduced"
+    )[0].float()
+    v = z - (z @ Q) @ Q.T
+    X = v[:, 3:].flatten(0, 1).contiguous()
+    C = X.T @ X
+    C.diagonal().add_(0.02 * C.diag().mean())
+    L = t.linalg.cholesky(C.double())
+    if branch == "zero":
+        u = t.zeros_like(u)
+    elif branch == "shuffle":
+        u = u.roll(1, 0)
+    else:
+        assert branch == "real"
+    x = r
+    for step in range(1, steps + 1):
+        pred = []
+        for i in range(0, n, 8):
+            sl = slice(i, i + 8)
+
+            def windows(a):
+                return a[sl, :7].unfold(1, 3, 1).transpose(-1, -2).reshape(-1, 3, a.size(-1))
+
+            obs = {"visual": s.basis.expand(windows(x)), "proprio": windows(p)}
+            a = windows(u)
+            f = wm.predict(wm.encode(obs, a))[:, -1, :, :384]
+            if i == 0 and step == 1:
+                check = wm.rollout(obs, a)[0]["visual"][:, -1]
+                t.testing.assert_close(check, f)
+                print("match", float((check - f).abs().max()), "checksum", ck)
+            y = (f.flatten(1) - s.basis.mu) @ s.basis.U
+            if mode == "ridge":
+                y = y * s.basis.gain
+            pred.append(y.view(-1, 5, 1023))
+            if i % 1024 == 0:
+                print(branch, step, i, round(time.monotonic() - start, 2))
+        target = t.cat(pred)
+        B = t.cholesky_solve((X.T @ (target - r[:, 3:]).flatten(0, 1)).double(), L).float()
+        B = B - Q @ (Q.T @ B)
+        x = r + v @ B
+        assert checksum(wm) == ck and t.isfinite(B).all()
+        tag = ("" if dataset == "train" else "local_") + f"{branch}_{n}_{step}_{mode}"
+        np.save(OUT / f"{tag}.npy", B.cpu().numpy())
+        print(tag, float((x - r).norm() / r.norm()), float(x.std()), float(target.std()))
+
+
+if __name__ == "__main__":
+    fit(*sys.argv[1:])

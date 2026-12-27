@@ -1,0 +1,39 @@
+"""Frozen inference with the archived mapping and the v2.1 numerical conventions."""
+from storex import *
+from frozen import System, setup, features, gpu, cpu, normalize, pixels, t, versions, measure_info
+
+class Encoder:
+    def __init__(self):
+        pinned()
+        setup()
+        assert versions()==get(V1/'lock/environment.json')['predictor_runtime']
+        self.net=System('M')
+        self.expected=get(V1/'lock/config.json')['model']['frozen_modules']
+        self.verify()
+        self.q=gpu(load(V1/'fit/reference/M_basis.npz','deployed_Q')['deployed_Q'])
+        self.coef=gpu(load(V1/'fit/updates/real_3.npz','coef')['coef'])
+    def verify(self):
+        hashes=self.net.verify()
+        assert all(self.expected[k]==v for k,v in hashes.items())
+        return dict(hashes=hashes,**measure_info())
+    def encode(self,rgb,plus):
+        cam=self.net.fronts['M']
+        z=features('M',cam.net,pixels(rgb))-cam.mu
+        h=z@cam.weight
+        h-=h.mean(-1,keepdim=True)
+        r=(h@self.net.L.T)*self.net.tau
+        if plus:r=r+(z-(z@self.q)@self.q.T)@self.coef
+        return r
+    def forecast(self,r,prop,actions):
+        n,k=actions.shape[:2]
+        assert actions.shape==(n,k,25,2) and r.shape==(n,1023)
+        patch=self.net.basis.expand(r)
+        u=gpu(actions).reshape(n*k,5,10)
+        p=normalize(prop).reshape(n,4)
+        outputs=[]
+        for left in range(0,n*k,32):
+            cmds=u[left:left+32]; ids=t.arange(left,left+len(cmds),device='cuda')//k
+            v,_=self.net.rollout(patch[ids,None],p[ids,None],cmds)
+            assert v.shape==(len(cmds),6,196,384)
+            outputs.append((v[:,1:].flatten(-2)-self.net.mu)@self.net.U)
+        return t.cat(outputs).reshape(n,k,5,1023)

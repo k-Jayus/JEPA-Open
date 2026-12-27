@@ -1,0 +1,118 @@
+"""Seal all choices before opening any new outcomes. Independently rebuild scores and execute every trajectory."""
+from storex import *
+from pilot_physics import PushTWrapper,configs,cv2,torch,candidates,physical,start_reset,prop,sample
+from multiprocessing import get_context
+from concurrent.futures import ProcessPoolExecutor
+
+
+def cost64(v,g,policies):
+    a=v.astype('f8');b=g.astype('f8')[:,:,None,:];delta=a[...,:3]-b[...,:3]
+    ang=delta[...,2]*.3
+    sq=np.stack([np.sum(delta[...,:2]**2,axis=-1),(np.arctan2(np.sin(ang),np.cos(ang))/.3)**2],axis=-1)
+    risk=np.exp(a[...,3:].clip(-6,3))+np.exp(b[...,3:].clip(-6,3))
+    c=np.sqrt(sq+risk)*np.array([30.,np.rad2deg(.3)])
+    return np.stack([c[k,:,:,int(s.endswith('.ang'))] for k,s in enumerate(policies)])
+
+
+def verify_choices(split):
+    d=locked(split);assert d['source']==pinned();verify(d['code'])
+    base=OUT/'data'/split;n=d['n'];stamp=sha(OUT/'state'/f'{split}.json');assert d['manifest']==sha(base/'manifest.csv')
+    root=base/'choices';index=base/'decisions.csv';key=split+'_decisions'
+    assert len(list(root.glob('*.json')))==len(list(root.glob('*.npz')))==len(list((base/'dispatch').glob('*.jsonl')))==n
+    receipts=[];seen=set()
+    for i,m in enumerate(rows(base/'manifest.csv')):
+        tag=f'{i:05d}';r=get(root/(tag+'.json'))
+        assert r['lock']==stamp and r['index']==i==int(m['index']) and r['seed']==d['first']+i==int(m['seed'])
+        assert r['input']==m['input']==sha(base/'inputs'/(tag+'.npz'))
+        assert r['sha256']==sha(root/(tag+'.npz')) and r['dispatch']==sha(base/'dispatch'/(tag+'.jsonl'))
+        assert r['policies']==len(d['policies']) and r['split']==split and r['forecasts']==64*r['banks']
+        seen.add(r['device']);receipts.append(r)
+    assert n==len(receipts)
+    finished=[json.loads(s) for s in read(OUT/'logs/ledger.jsonl').splitlines() if json.loads(s).get('task')=='decisions' and json.loads(s)['lock']==stamp]
+    # Each worker proves the before/after weights, including workers with shared devices.
+    frozen=get(V1/'lock/config.json')['model']['frozen_modules']
+    assert seen.issubset({r['device'] for r in finished})
+    for r in finished:assert r['readouts']==d['weights'] and all(frozen[k]==v for k,v in r['hashes'].items())
+    assert sum(r['count'] for r in finished)==n and sum(r['forecasts'] for r in finished)==sum(r['forecasts'] for r in receipts)
+    if not (OUT/'state'/f'{key}.json').exists():
+        table(index,receipts)
+        seal(key,dict(protocol=stamp,n=n,devices=sorted(seen),summary=sha(index),inputs=d['manifest'],decisions=5*n*len(d['policies']),forecasts=sum(r['forecasts'] for r in receipts),script=sha(__file__)))
+    lock=locked(key);assert sha(index)==lock['summary'] and lock['protocol']==stamp and lock['script']==sha(__file__)
+    assert rows(index)==[{k:str(v) for k,v in a.items()} for a in receipts]
+    return receipts
+
+
+def audit_one(job):
+    base,r,m,d=job;i=r['index'];seed=r['seed'];nm=f'{i:05d}.npz';target=base/'replay'/nm;receipt=target.with_suffix('.json')
+    inp=base/'inputs'/nm;truth=base/'truth'/nm;decision=base/'choices'/nm;dispatch=base/'dispatch'/f'{i:05d}.jsonl'
+    assert sha(inp)==m['input']==r['input'] and sha(truth)==m['truth'] and sha(decision)==r['sha256'] and sha(dispatch)==r['dispatch']
+    if receipt.exists():
+        check=get(receipt);assert check['decision']==r['sha256'] and check['truth']==m['truth'] and check['replay']==sha(target) and check['script']==sha(__file__)
+        return check
+    x=load(inp);z=load(decision);tags=d['policies'];n=len(tags)
+    assert set(x)=={'rgb0','rgbg','action','prop0'} and i==z['index'] and seed==z['seed']
+    assert z['policies'].tolist()==tags and z['scores'].shape==(n,5,64) and z['choice'].shape==(n,5)
+    np.testing.assert_array_equal(np.argmin(z['scores'],-1),z['choice']);assert np.isfinite(z['scores']).all()
+    cal=cost64(z['vectors'],z['targets'],tags);delta=abs(cal-z['scores']);errmax=float(delta.max())
+    np.testing.assert_allclose(cal,z['scores'],rtol=2e-6,atol=5.e-5)
+    diff=cal.argmin(-1)!=z['choice'];costgap=np.take_along_axis(cal,z['choice'][...,None],axis=-1)[...,0]-cal.min(-1)
+    assert (costgap<=2*delta.max(-1)+1e-12).all()
+    dispatch_lines=[json.loads(a) for a in read(dispatch).splitlines()];assert len(dispatch_lines)==5*n
+    bank=x['action'];np.testing.assert_array_equal(z['bank'],[digest(b) for b in bank]);assert digest(bank)==m['command']
+    np.testing.assert_array_equal(bank,np.stack([candidates(seed,j) for j in range(5)]))
+    y=load(truth);initial,face,attempt,before,goal_cmd=sample(seed)
+    for name,val in [('initial',initial),('face',face),('attempt',attempt),('approach',before),('goal_cmd',goal_cmd)]:np.testing.assert_array_equal(y[name],val)
+    assert not (bank==goal_cmd).all((-1,-2)).any()
+    assert digest(initial)==m['reset'] and digest(before)==m['approach'] and digest(y['permutation'])==m['permutation']
+    assert digest(x['rgb0'])==m['start'] and digest(x['rgbg'])==m['goal']
+    env=PushTWrapper();observed={};reverse={};cache={};traces=[];contacts=[];full={}
+    try:
+        def reset():
+            frames,h,hits=start_reset(env,seed,y['initial'][0],y['approach'])
+            np.testing.assert_array_equal(h,y['history']);np.testing.assert_array_equal(frames[-1],x['rgb0']);np.testing.assert_array_equal(prop(h[-1]),x['prop0'])
+            return hits
+        hits=reset();ob,_,_,info=env.step_multiple(physical(goal_cmd).copy())
+        np.testing.assert_array_equal(info['state'][-1],y['goal']);np.testing.assert_array_equal(ob['visual'][-1],x['rgbg'])
+        np.testing.assert_array_equal(ob['proprio'][-1],y['propg']);np.testing.assert_array_equal(np.r_[hits,info['n_contacts']],y['goal_contact'])
+        for a,tag in enumerate(tags):
+            reset();side,head=d['cells'][tag[0]]
+            assert side==(tag[0] in 'FY') and head==(tag[0] in 'XY')
+            cmd=np.stack([b[pick,:5] for b,pick in zip(bank,z['choice'][a])]);assert cmd.shape==(5,5,2)
+            np.testing.assert_array_equal(cmd.reshape(25,2),z['issued'][a]);ob,_,_,info=env.step_multiple(physical(cmd.reshape(25,2)).copy())
+            states=info['state'];assert states.shape==(25,7) and np.isfinite(states).all()
+            np.testing.assert_array_equal(z['end'][a],[digest(ob['visual'][-1]),digest(ob['proprio'][-1])]);traces.append(states);contacts.append(info['n_contacts'])
+            for j in range(5):
+                rgb=ob['visual'][5*j-1] if j else x['rgb0'];pr=ob['proprio'][5*j-1] if j else x['prop0']
+                h=[digest(rgb),digest(pr),digest(cmd[:j])];np.testing.assert_array_equal(h,z['trace'][a,j]);uid=int(z['uid'][a,j]);idx=(side,j,*h,z['bank'][j]);
+                assert observed.setdefault(idx,uid)==uid and reverse.setdefault(uid,idx)==idx
+                item=dispatch_lines[a*5+j]
+                assert item['seed']==seed and item['policy']==tag and item['step']==j and item['uid']==uid and item['trace']==h
+                assert item['obs_plus']==item['goal_plus']==side and item['Rplus']==head and item['forecast']==z['prediction'][uid].tolist()
+                assert item['bank']==z['bank'][j] and item['choice']==z['choice'][a,j] and item['score']==digest(z['scores'][a,j])
+                np.testing.assert_array_equal(item['command'],cmd[j])
+                value=(digest(z['vectors'][a,j]),digest(z['targets'][a,j]));assert cache.setdefault((uid,head),value)==value
+        assert set(reverse)==set(range(len(z['prediction']))) and len(observed)==r['banks'] and len(set(z['uid'][:,0]))==2
+        for pick in np.unique(z['choice'][:,0]):
+            reset();ob,_,_,info=env.step_multiple(physical(bank[0,pick]).copy());full[pick]=info['state']
+        full_traces=np.stack([full[pick] for pick in z['choice'][:,0]])
+        np.testing.assert_array_equal(full_traces[:,:5],np.stack(traces)[:,:5])
+    finally:env.close()
+    ties=(z['scores']==z['scores'].min(-1,keepdims=True)).sum(-1)
+    save(target,index=i,seed=seed,policies=tags,state=traces,once=full_traces,start=y['history'][-1],goal=y['goal'],contacts=contacts,choice=z['choice'],ties=ties,rebuild_choice=cal.argmin(-1))
+    rep=dict(index=i,seed=seed,truth=m['truth'],decision=r['sha256'],replay=sha(target),target=1,executions=n,distinct_once=len(full),choices=5*n,ties=int((ties>1).sum()),max_cost_error=errmax,rebuild_disagreements=int(diff.sum()),max_regret=float(costgap.max()),script=sha(__file__))
+    dump(receipt,rep);return rep
+
+
+def replay(split,workers):
+    before=time.time();records=verify_choices(split);d=locked(split);base=OUT/'data'/split;meta=rows(base/'manifest.csv')
+    torch.set_num_threads(1);cv2.setNumThreads(1);configs('DW-P');data=[]
+    with ProcessPoolExecutor(workers,mp_context=get_context('fork')) as pool:
+        for i,row in enumerate(pool.map(audit_one,[(base,r,m,d) for r,m in zip(records,meta)])):
+            assert row['index']==i;data.append(row)
+            if (i+1)%64==0:print(utc(),'replayed',split,i+1,round(time.time()-before,1))
+    assert len(data)==d['n'];key=split+'_replay';p=base/'replay.csv'
+    if not (OUT/'state'/f'{key}.json').exists():
+        table(p,data);counts={k:sum(a[k] for a in data) for k in ('target','executions','distinct_once','choices','ties','rebuild_disagreements')}
+        seal(key,dict(protocol=sha(OUT/'state'/f'{split}_decisions.json'),index=sha(p),n=d['n'],script=sha(__file__),max_cost_error=max(a['max_cost_error'] for a in data),max_regret=max(a['max_regret'] for a in data),seconds=time.time()-before,**counts))
+    note=locked(key);assert note['index']==sha(p);print(note)
+if __name__=='__main__':replay(sys.argv[1],int(sys.argv[2]) if len(sys.argv)>2 else 16)

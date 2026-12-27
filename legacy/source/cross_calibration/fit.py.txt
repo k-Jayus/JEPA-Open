@@ -1,0 +1,89 @@
+"""Replicate the fixed DM 231 recipe on the new MobileNet features only."""
+from storex import *
+import torch as t
+from deploy.factor import Pair
+
+def require_cache():
+    location=BACK/'features/calDM'; prior={}
+    for p in sorted(location.glob('worker*.json')):
+        meta=get(p); frozen=get(V1/'lock/config.json')['model']['frozen_modules']
+        for k in ('D','M','wm'):assert frozen[k]==meta['frozen'][k]
+        prior[p.name]=sha(p)
+    assert prior
+    checks=[]; report=[]; stamp=sha(OUT/'code/calibration.py')+sha(OUT/'code/engine.py')
+    for i in range(0,8192,32):
+        name=f'{i:05d}.npz'; d=location/name; m=OUT/'data/cal'/name; rec=get(m.with_suffix('.json'))
+        assert rec['left']==i and rec['script']==stamp
+        assert rec['old']==sha(d)==get(d.with_suffix('.json'))['file'] and rec['file']==sha(m)
+        assert np.array_equal(load(m,'index')['index'],np.arange(i,i+32))
+        if rec['base_check']: checks.append(max(rec['base_check'].values()))
+        report.append(dict(start=i,old=sha(d),plus=sha(m)))
+    assert len(report)==256 and len(checks)>=8 and max(checks)<1e-4
+    table('audit/calibration.csv',report)
+    return dict(original_workers=prior,base_batches=len(checks),max_rel=max(checks),audit=sha('audit/calibration.csv'))
+
+def train():
+    start=time.time(); t.set_num_threads(2); t.manual_seed(231)
+    assert t.cuda.device_count()==1 and not t.backends.cuda.matmul.allow_tf32
+    assert not (OUT/'weights/Rplus.pt').exists()
+    sources=pinned(); report=require_cache()
+    files=[BACK/'fit_pair.py', BACK/'data/cal/manifest.csv', BACK/'scratch/delta8192.npz',OUT/'PLAN.md', OUT/'env.sh',*sorted((OUT/'code').glob('*.py'))]
+    rec=dict(source=sources,code=script_hashes(files),cache=report,device=t.cuda.get_device_name(),torch_version=str(t.__version__),epochs=40,seed=231,calibration_starts=8192)
+    if not (OUT/'state/fit.json').exists():seal('fit',rec)
+    else:
+        f=locked('fit'); verify(f['code']);assert f['cache']==report
+    print(utc(),'cache verified',report)
+    grid=t.load(WEIGHTS/'grid.pt',map_location='cuda',weights_only=True)
+    def project(x):
+        y=t.as_tensor(x,device='cuda').reshape(-1,1023)@grid['grid']+grid['bias']
+        return y.reshape(*x.shape[:-1],14,14,25)
+    paths=[OUT/'data/cal'/f'{i:05d}.npz' for i in range(0,8192,32)]
+    offsets=np.concatenate([load(p,'offsets')['offsets'] for p in paths])
+    np.testing.assert_array_equal(offsets,load(BACK/'scratch/delta8192.npz')['offset'])
+    y=t.tensor(offsets/np.array([30.,30.,.3]),dtype=t.float32,device='cuda'); assert y.shape==(8192,5,3)
+    sets=[]
+    for e in 'DM':
+        folder=BACK/'features/calDM' if e=='D' else OUT/'data/cal'
+        keys=['init','goal','image','roll']; chunks=[load(folder/p.name,*[e+'_'+k for k in keys]) for p in paths]
+        z={k:np.concatenate([b[e+'_'+k] for b in chunks]) for k in keys}
+        a=project(z['init']); g=project(z['goal']); p=t.cat([project(z['roll'][:,:,i]) for i in (0,2,4)],-1)
+        goals=t.cat([g[:,None],project(z['image'])],1)
+        assert goals.shape==(8192,5,14,14,25) and p.shape==(8192,4,14,14,75)
+        sets.append((a,goals,p));del chunks,z,g
+    model=Pair().to('cuda',memory_format=t.channels_last)
+    assert sum(a.numel() for a in model.parameters())==174538
+    u=t.cat([row[0].flatten(0,2) for row in sets]);model.scale.copy_(u.std(0).clamp_min(1.e-5));model.mu.copy_(u.mean(0));del u
+    init={k:digest(v.cpu().numpy()) for k,v in model.state_dict().items()}
+    opt=t.optim.AdamW(model.parameters(),lr=.003,weight_decay=.03)
+    scheduler=t.optim.lr_scheduler.CosineAnnealingLR(opt,40,eta_min=.0001)
+    def err(d):return t.stack((d[...,:2].square().sum(-1),d[...,2].square()),-1)
+    trace=[];draws=[];order=[]
+    for ep in range(40):
+        model.train(); losses=[];lr=opt.param_groups[0]['lr']; epoch=[]
+        perm=t.randperm(8192,device='cuda')
+        for h,ix in enumerate(perm.split(64)):
+            a,go,p=sets[(h+ep)%2]
+            i=ix.repeat_interleave(4);j=t.arange(4,device='cuda').repeat(len(ix))
+            g=t.randint(4,(len(i),),device='cuda');g=g+(g>=j+1).long()
+            va,vb=model(a[i],go[i,g],p[i,j]);d,s,r=model.compare(va,vb)
+            la=y[i,j+1];lb=y[i,g];target=la-lb
+            target[:,2]=t.atan2((target[:,2]*.3).sin(),(target[:,2]*.3).cos())/.3
+            q=err(d-target);anchor=err(va[:,:3]-la)+err(vb[:,:3]-lb)
+            loss=q.mean()+.25*(q/r+t.log(r)).mean()+.25*anchor.mean()
+            opt.zero_grad(set_to_none=True);loss.backward();opt.step()
+            losses.append(loss.detach());epoch.append(g)
+        scheduler.step();v=t.stack(losses);assert t.isfinite(v).all()
+        draws.append(t.cat(epoch).cpu().numpy().astype('u1'));order.append(perm.cpu().numpy().astype('i4'))
+        trace.append(dict(epoch=ep+1,lr=lr,loss=v.mean().item(),seconds=time.time()-start));print(utc(),trace[-1],flush=True)
+    draws=np.stack(draws); assert not (draws.reshape(-1,4)==np.arange(1,5)).any()
+    save('audit/sampling.npz',permutations=order,targets=draws); table('results/fit.csv',trace)
+    model.eval();state={k:v.detach().cpu() for k,v in model.state_dict().items()}
+    assert all(t.isfinite(v).all() for v in state.values()) and all(v.item()==5120 for k,v in state.items() if k.endswith('num_batches_tracked'))
+    with write('weights/Rplus.pt','wb') as f:t.save(state,f)
+    old=t.load(WEIGHTS/'pair_DM_roll.pt',map_location='cpu',weights_only=True)
+    assert old.keys()==state.keys()
+    diff={k:float((state[k]-old[k]).norm()/old[k].norm()) for k in ('mu','scale')}
+    assert min(diff.values())>0
+    seal('weights',dict(initial=init,stats_change=diff,Rplus=sha('weights/Rplus.pt'),R0=sha(WEIGHTS/'pair_DM_roll.pt'),sampling=sha('audit/sampling.npz'),trace=sha('results/fit.csv'),seconds=time.time()-start,peak_MB=t.cuda.max_memory_allocated()/1e6))
+    event('fit_done',elapsed=time.time()-start,normalization_change=diff)
+if __name__=='__main__':train()

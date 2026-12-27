@@ -1,0 +1,120 @@
+"""No outcomes are loaded here. Each H policy replays its own physical history."""
+from log21 import *
+from lock21 import allocation,case,locked
+from adapter21 import Adapter,t,cpu,physical,measure_info
+from pilot_gpu import launch_env
+from protocol_checks import h_forecast_key
+from pilot_physics import candidates
+import cv2,fcntl
+
+MAP={(r['branch'],r['code']):(r['obs'],r['goal']) for r in ARMS}
+EXEC=sha(CODE/'adapter21.py')+sha(CODE/'score21.py')
+def now():t.cuda.synchronize();return time.perf_counter()
+def choose(cost):
+    assert np.isfinite(cost).all() and (cost>=0).all() and cost.shape==(64,)
+    return int(cost.argmin())
+
+def j(a,src,seed,i,base):
+    assert set(src)=={'rgb0','rgbg','action','prop0'}
+    bank=src['action'];states={};goals={};preds={};cache={'0':{},'+':{}};out={};elapsed=[]
+    for idx,side in enumerate(('0','+')):
+        start=now();x=a.coordinate(src['rgb0'],side);goal=a.coordinate(src['rgbg'],side);states[side]=x[1];goals[side]=goal
+        pred=a.forecast(x[0],src['prop0'],bank);preds[side]=pred
+        out.update({'x%d'%idx:cpu(x[1]),'y%d'%idx:cpu(goal[1]),'u%d'%idx:cpu(pred[0])})
+        elapsed.append(now()-start)
+    policies=tags('J',i);results={};scores=[];t0=now()
+    for tag in policies:
+        code,task=tag.split('.');obs,goal=MAP['J',code]
+        if code not in results:
+            cost,aux=a.score(code,states[obs],goals[goal],preds[obs],cache=cache[obs]);results[code]=cpu(cost)
+            for name,val in aux.items():out[code+'_'+name]=cpu(val)
+        scores.append(results[code][:,int(task=='ang')])
+    picks=np.array([choose(score) for score in scores]);assert len(picks)==19
+    assert np.array_equal(out['C_v'],out['T_v']) and np.array_equal(out['O_v'],out['F_v'])
+    out.update(scores=scores,choice=picks,policies=policies,bank=digest(bank),forecast_time=elapsed,score_time=now()-t0)
+    return out,dict(trajectories=0,banks=2,candidate_paths=128,selected=19,forecast_seconds=sum(elapsed),physics_seconds=0.)
+
+def h(a,src,seed,i,base):
+    assert set(src)=={'rgb0','rgbg','action','prop0','propg'}
+    bank=src['action'];assert bank.shape==(5,64,25,2)
+    for step,b in enumerate(bank):np.testing.assert_array_equal(b,candidates(seed,step))
+    goals={k:a.coordinate(src['rgbg'],k) for k in ('0','+')}
+    keep=i<128;policies=tags('H',i);nb=len(policies);n=5
+    pred_cache={};cost_cache={};features={};forecast_elapsed=[];body_meta={};uids=[]
+    banksha=list(map(digest,bank));wm=a.net.hashes['wm']+a.net.hashes['M']
+    scores=np.empty((nb,n,64),dtype='f8');choice=np.empty((nb,n),dtype='i8');ids=np.empty_like(choice)
+    timing=np.empty((nb,n,3));duration=[];physics=[];logs=[];issued=[];end=[]
+    records=base/'dispatch'/f'{i:05d}.jsonl';records.parent.mkdir(exist_ok=True,parents=True)
+    receipt=temp(records)
+    with receipt.open('w') as fp:
+        for p,tag in enumerate(policies):
+            start=now();code,task=tag.split('.');obs,goal=MAP['H',code];assert obs==goal
+            rgb,prop=src['rgb0'],src['prop0'];env=launch_env(seed,rgb,prop);prefix=[];trace=[]
+            try:
+                for step,b in enumerate(bank):
+                    begin=now();rh=digest(rgb);ph=digest(prop);history=digest(np.array(prefix,dtype='f4'))
+                    key=h_forecast_key(seed,step,history,rh,ph,obs,banksha[step],wm,EXEC)
+                    trace.append([rh,ph,history]);is_new=key not in pred_cache
+                    if is_new:
+                        patch,x=a.coordinate(rgb,obs);pred=a.forecast(patch,prop,b);idx=len(pred_cache)
+                        pred_cache[key]=(idx,x,pred,{});forecast_elapsed.append(now()-begin)
+                        u=cpu(pred[0]);uids.append([digest(cpu(x)),digest(u),digest(cpu(pred[2]))])
+                        if keep:features.update({f'x{idx}':cpu(x),f'u{idx}':u})
+                    idx,x,pred,memo=pred_cache[key];ids[p,step]=idx;after_roll=now()
+                    # Identical state, prefix and score is the only case with reusable scores.
+                    if (idx,code) not in cost_cache:
+                        pub=code in ('P0','P+')
+                        c,aux=a.score(code,x,goals[goal],pred,src['propg'] if pub else None,cache=memo)
+                        cost_cache[idx,code]=cpu(c)
+                        if pub:
+                            parts=cpu(aux['parts']);body_meta[code+'_'+str(step)]=parts
+                            np.testing.assert_array_equal(parts.sum(-1),cpu(c[:,0]))
+                            if keep:
+                                r,resid=a.net.cache(pred[1]);features.update({f'r{idx}':cpu(r),f'resid{idx}':cpu(resid),f'body{idx}':cpu(pred[2]),f'emb{idx}':cpu(aux['goalbody'])})
+                        elif keep:
+                            for name,val in aux.items():features[f'{code}_{name}{idx}']=cpu(val)
+                    score=cost_cache[idx,code][:,int(task=='ang')];pick=choose(score);cmd=b[pick,:5].copy()
+                    scores[p,step]=score;choice[p,step]=pick
+                    item=dict(index=i,seed=seed,policy=tag,step=step,obs=obs,goal=goal,bank=banksha[step],trace=trace[-1],uid=idx,forecast=uids[idx],cost=score.tolist(),choice=pick,ties=int((score==score[pick]).sum()),action=cmd.tolist(),digest=digest(cmd))
+                    fp.write(json.dumps(item,separators=(',',':'),allow_nan=False)+chr(10));fp.flush()
+                    prefix.append(cmd);before_action=now();ob,_,_,_=env.step_multiple(physical(cmd).copy())
+                    rgb,prop=ob['visual'][-1],ob['proprio'][-1];after_action=now()
+                    timing[p,step]=[after_roll-begin,before_action-after_roll,after_action-before_action]
+                    physics.append(after_action-before_action)
+                logs.append(trace);issued.append(np.concatenate(prefix));end.append([digest(rgb),digest(prop)])
+            finally:env.close()
+            duration.append(now()-start)
+    receipt.replace(records)
+    np.testing.assert_array_equal(scores.argmin(-1),choice)
+    assert len(set(ids[:,0]))==2 and len(pred_cache)==len(uids)==len(np.unique(ids))
+    assert len(body_meta)==10 and len(issued)==nb and np.stack(issued).shape==(nb,25,2)
+    info=dict(trajectories=nb,banks=len(uids),candidate_paths=len(uids)*64,selected=5*nb,forecast_seconds=sum(forecast_elapsed),physics_seconds=sum(physics),dispatch=sha(records))
+    return dict(scores=scores,choice=choice,policies=policies,uid=ids,prediction=uids,bank=banksha,trace=logs,end=end,issued=issued,forecast_time=forecast_elapsed,stage_time=timing,policy_time=duration,y0=cpu(goals['0'][1]),y1=cpu(goals['+'][1]),**body_meta,**features),info
+
+
+def work(s,rank,size):
+    first,n=allocation(s);base=status(s);folder=base/'choices';folder.mkdir(parents=True,exist_ok=True)
+    recfile=base/'manifest.csv';assert sha(recfile)==get(base/'inputs.json')['manifest']
+    recs=rows(recfile);assert len(recs)==n;freeze=sha(ROOT/'lock'/('design.json' if len(s)>1 else 'confirm.json'))
+    if len(s)==1:assert locked('confirm')['adapter']==sha(CODE/'adapter21.py')
+    assert get(ROOT/'checks/interface.json')['adapter']==sha(CODE/'adapter21.py')
+    cv2.setNumThreads(1);a=Adapter();began=time.perf_counter();count=0
+    for i in [rank]+list(range(size,n))+list(range(0,min(n,size))):
+        if i>=n:continue
+        note=folder/f'{i:05d}.json';result=folder/f'{i:05d}.npz'
+        if note.exists():continue
+        with (folder/f'{i:05d}.lock').open('a') as fh:
+            try:fcntl.flock(fh,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:continue
+            if note.exists():continue
+            row=recs[i];seed=case(s,i);assert seed==int(row['seed']) and i==int(row['index'])
+            inp=base/'inputs'/result.name;assert sha(inp)==row['input'];src=load(inp)
+            assert digest(src['action'])==row['command'] and digest(src['rgbg'])==row['goal'] and digest(src['rgb0'])==row['start']
+            t0=now();out,meta=(j if s[0]=='J' else h)(a,src,seed,i,base);seconds=now()-t0
+            save(result,seed=seed,index=i,**out)
+            info=dict(**identity(),**meta,**measure_info(),index=i,seed=seed,branch=s,freeze=freeze,input=row['input'],sha256=sha(result),seconds=seconds,version=EXEC,batch=a.batch)
+            dump(note,info);count+=1
+            if count==1 or count%4==0:log('done',s,i,'on rank',rank,'count',count,'elapsed',int(time.perf_counter()-began))
+    dump(folder/f'rank{rank}.json',dict(**a.receipt(),count=count,elapsed=time.perf_counter()-began,version=EXEC))
+if __name__=='__main__':
+    with t.inference_mode():work(sys.argv[1],int(os.environ['EXP_GPU']),int(os.environ['EXP_SIZE']))

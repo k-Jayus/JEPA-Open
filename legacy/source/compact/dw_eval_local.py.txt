@@ -1,0 +1,95 @@
+from phase3.dw_runtime import np, torch as t, D
+from phase3.dw_frozen_nc import FrozenPatch
+from phase3.dw_front import features
+from phase3.dw_deploy import NewVision
+from phase3.dw_matched import checksum
+from datasets.img_transforms import default_transform
+from datasets.pusht_dset import PROPRIO_MEAN, PROPRIO_STD
+from pathlib import Path
+import time, sys
+
+OUT = Path("public")
+OLD = D / "audit/calibrated_transfer"
+
+
+def mobile(s, y):
+    z = features("M", s.mobile.net, y) - s.mobile.mu
+    h = z @ s.mobile.weight
+    h = h - h.mean(-1, keepdim=True)
+    return z, h @ s.L.T / s.sigma
+
+
+def costs(net, im, pr, goals, cmds):
+    n = len(im) // 2
+    out = {k: [] for k in goals}
+    wm = net.wm
+    for j in range(0, n, 2):
+        sl = slice(2 * j, 2 * j + 4)
+        o = {
+            "visual": im[sl, None].repeat_interleave(4, 0),
+            "proprio": pr[sl].repeat_interleave(4, 0),
+        }
+        a = cmds[j : j + 2, None].expand(-1, 2, -1, -1, -1).reshape(16, 5, 10)
+        pred, _ = wm.rollout(o, a)
+        for k, g in goals.items():
+            total = 0
+            for key in ["visual", "proprio"]:
+                x = pred[key][:, -1].reshape(2, 2, 1, 4, -1)
+                goal = g[key][sl].reshape(2, 1, 2, 1, -1)
+                total = total + (x - goal).square().mean(-1)
+            out[k].append(total.cpu().numpy())
+    return {k: np.concatenate(v) for k, v in out.items()}
+
+
+@t.inference_mode()
+def run(*tags):
+    t.set_num_threads(1)
+    s = FrozenPatch("MM")
+    vit = NewVision("V").eval().requires_grad_(False)
+    ck = checksum(s.wm)
+    d = dict(np.load(OLD / "choice_inputs.npz"))
+    transform = default_transform(224)
+    targets = {}
+
+    def images(key):
+        return transform(
+            t.from_numpy(d["rgb" + key].reshape(-1, 224, 224, 3)).permute(0, 3, 1, 2) / 255.0
+        ).cuda()
+
+    def prop(key):
+        return (
+            (t.from_numpy(d["prop" + key].reshape(-1, 1, 4)) - PROPRIO_MEAN) / PROPRIO_STD
+        ).cuda()
+
+    v = images("0")
+    z, r = [t.cat(g) for g in zip(*(mobile(s, k) for k in v.split(16)))]
+    for e, enc in [("M", s.mobile), ("V", vit)]:
+        p = t.cat([s.basis.expand(enc(k) @ s.L.T / s.sigma) for k in images("g").split(16)])
+        targets[e] = s.wm.encode_obs({"visual": p[:, None], "proprio": prop("g")})
+    for tag in tags:
+        now = time.monotonic()
+        B = 0 if tag == "base" else z @ t.from_numpy(np.load(OUT / f"{tag}.npy")).cuda()
+        im = t.cat([s.basis.expand(y) for y in (r + B).split(16)])
+        out = costs(
+            s, im, prop("0"), targets, t.from_numpy(d["action"]).cuda().reshape(-1, 4, 5, 10)
+        )
+        assert checksum(s.wm) == ck
+        np.savez(OUT / f"choice_{tag}.npz", **out)
+        for e, data in out.items():
+            if tag == "base":
+                ref = np.load(OLD / "choice_scores.npz")["M" + e][0]
+                print("match", abs(ref - data).max(), (ref.argmin(-1) == data.argmin(-1)).mean())
+                assert np.array_equal(ref.argmin(-1), data.argmin(-1))
+            ok = np.load(OLD / "choice_physics.npz")["ok"]
+            hit = np.take_along_axis(ok, data.argmin(-1, keepdims=True), axis=-1)
+            print(
+                tag,
+                e,
+                hit.sum(),
+                hit.reshape(len(hit), -1).all(1).sum(),
+                round(time.monotonic() - now, 1),
+            )
+
+
+if __name__ == "__main__":
+    run(*sys.argv[1:])

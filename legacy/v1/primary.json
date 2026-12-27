@@ -1,0 +1,1312 @@
+{
+  "C01.01": {
+    "point": 32.72705078125,
+    "unit": "百分点",
+    "family": "C01",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 31.689453125,
+      "hi": 33.7646484375,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 31.5185546875,
+      "hi": 33.89892578125,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C01.02": {
+    "point": 29.18701171875,
+    "unit": "百分点",
+    "family": "C01",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 28.08837890625,
+      "hi": 30.2978515625,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 27.94189453125,
+      "hi": 30.45654296875,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C02.01": {
+    "point": 43.685221691856825,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 40.1144461519686,
+      "hi": 47.07069997430059,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 38.55906418071719,
+      "hi": 48.323775928750926,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": true,
+    "valid_draws": 20000
+  },
+  "C02.02": {
+    "point": 80.15527278501852,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 73.91300731669759,
+      "hi": 86.62508049376278,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 71.51043976325542,
+      "hi": 89.24657561045355,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": true,
+    "valid_draws": 20000
+  },
+  "C02.03": {
+    "point": -6.580209962808323,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -16.95287545243679,
+      "hi": 3.001280465945031,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -21.68395223837899,
+      "hi": 6.579199696858658,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C02.04": {
+    "point": 75.75833072352391,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 62.80956828396085,
+      "hi": 88.91109612240795,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 57.93107978533338,
+      "hi": 94.85636104730814,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C02.05": {
+    "point": 49.25616216661785,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 46.0346767134691,
+      "hi": 52.318697970582534,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 44.64370122844762,
+      "hi": 53.47574234969377,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": true,
+    "valid_draws": 20000
+  },
+  "C02.06": {
+    "point": 85.7262132597795,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 79.67714996237476,
+      "hi": 92.03764099689644,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 77.40508791421149,
+      "hi": 94.81356615351397,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": true,
+    "valid_draws": 20000
+  },
+  "C02.07": {
+    "point": 8.807362637877375,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.6076755897309427,
+      "hi": 17.133372809500393,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -4.675154023986265,
+      "hi": 20.13313041862765,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C02.08": {
+    "point": 91.14590332420957,
+    "unit": "百分点",
+    "family": "C02",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 79.03964719038134,
+      "hi": 103.60633508603699,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 74.61883126997276,
+      "hi": 109.11874630824448,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C03.01": {
+    "point": 0.725791113646905,
+    "unit": "px",
+    "family": "C03",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.03379773400288163,
+      "hi": 1.4303850146697337,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -0.07208136095070856,
+      "hi": 1.5254557153639676,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C03.02": {
+    "point": -1.3623788887080415,
+    "unit": "度",
+    "family": "C03",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.0285716794067348,
+      "hi": -0.6907370497700815,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.1368630840753986,
+      "hi": -0.5968268748633706,
+      "degenerate": false
+    },
+    "direction": -1,
+    "valid_draws": 20000
+  },
+  "C04.01": {
+    "point": -0.18123661784093198,
+    "unit": "px",
+    "family": "C04",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.6631471644732817,
+      "hi": 0.304101614217484,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -0.79237995785435,
+      "hi": 0.4460239268260843,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C04.02": {
+    "point": 0.028290869386236827,
+    "unit": "px",
+    "family": "C04",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.5186303042282623,
+      "hi": 0.572815982472752,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -0.6597830038681922,
+      "hi": 0.7205459663511872,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C04.03": {
+    "point": -0.5217147503742022,
+    "unit": "度",
+    "family": "C04",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.1140322575892954,
+      "hi": 0.06871346199021354,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.2793344106874798,
+      "hi": 0.23450525079956203,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C04.04": {
+    "point": -0.4343665639279806,
+    "unit": "度",
+    "family": "C04",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.0591434925136654,
+      "hi": 0.1945915108947045,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.2425845199151933,
+      "hi": 0.3651323847290587,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C05.01": {
+    "point": [
+      33.203125,
+      23.4375,
+      30.95703125,
+      20.3125,
+      27.63671875,
+      16.162109375,
+      26.806640625
+    ],
+    "unit": "百分点",
+    "family": "C05",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      [
+        30.56640625,
+        20.556640625,
+        28.41796875,
+        17.48046875,
+        24.755859375,
+        13.28125,
+        24.0234375
+      ],
+      [
+        35.64453125,
+        26.26953125,
+        33.447265625,
+        23.046875,
+        30.419921875,
+        18.994140625,
+        29.736328125
+      ]
+    ],
+    "supported": true,
+    "marginal": [
+      [
+        30.95703125,
+        20.947265625,
+        28.7109375,
+        17.87109375,
+        25.09765625,
+        13.623046875,
+        24.31640625
+      ],
+      [
+        35.400390625,
+        25.927734375,
+        33.154296875,
+        22.705078125,
+        30.078125,
+        18.65234375,
+        29.345703125
+      ]
+    ],
+    "valid_draws": [
+      20000,
+      20000,
+      20000,
+      20000,
+      20000,
+      20000,
+      20000
+    ],
+    "degenerate": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "C05.02": {
+    "point": [
+      37.060546875,
+      15.4296875,
+      34.130859375,
+      12.98828125,
+      35.64453125,
+      8.837890625,
+      26.66015625
+    ],
+    "unit": "百分点",
+    "family": "C05",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      [
+        34.716796875,
+        12.255859375,
+        31.54296875,
+        9.814453125,
+        33.203125,
+        5.76171875,
+        23.486328125
+      ],
+      [
+        39.306640625,
+        18.5546875,
+        36.572265625,
+        16.162109375,
+        37.98828125,
+        11.9140625,
+        29.931640625
+      ]
+    ],
+    "supported": true,
+    "marginal": [
+      [
+        35.009765625,
+        12.6953125,
+        31.884765625,
+        10.205078125,
+        33.49609375,
+        6.15234375,
+        23.876953125
+      ],
+      [
+        39.0625,
+        18.1640625,
+        36.279296875,
+        15.771484375,
+        37.6953125,
+        11.5234375,
+        29.541015625
+      ]
+    ],
+    "valid_draws": [
+      20000,
+      20000,
+      20000,
+      20000,
+      20000,
+      20000,
+      20000
+    ],
+    "degenerate": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "C06.01": {
+    "point": 9.093432891910693,
+    "unit": "px",
+    "family": "C06",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": 7.378674737973793,
+      "hi": 10.82720945449315,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 6.904971992955566,
+      "hi": 11.317025019195846,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C06.02": {
+    "point": 0.15742526485806838,
+    "unit": "度",
+    "family": "C06",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.9021213499959962,
+      "hi": 1.2143252518116041,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.2196453082332799,
+      "hi": 1.49068242635562,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C06.03": {
+    "point": 8.305131426589544,
+    "unit": "px",
+    "family": "C06",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": 6.547052656113097,
+      "hi": 10.030686122424415,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 6.089195260764306,
+      "hi": 10.490046263642224,
+      "degenerate": false
+    },
+    "direction": 1,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C06.04": {
+    "point": 0.34408564854694396,
+    "unit": "度",
+    "family": "C06",
+    "paired_units": 1024,
+    "planned_units": 1024,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.7142894665399271,
+      "hi": 1.4027020846089677,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.0017416132059989,
+      "hi": 1.6877086241688852,
+      "degenerate": false
+    },
+    "direction": 0,
+    "both_supported": false,
+    "valid_draws": 20000
+  },
+  "C07.01": {
+    "point": -1.4876363209994665,
+    "unit": "百分点",
+    "family": "C07",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -3.434713506588644,
+      "hi": 0.43342024453030814,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -3.7226975485781786,
+      "hi": 0.6955468080410546,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C07.02": {
+    "point": -2.399618875376065,
+    "unit": "百分点",
+    "family": "C07",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -7.786217537961758,
+      "hi": 2.931507820010344,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -8.49713676031726,
+      "hi": 3.6885605029750104,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C08.01": {
+    "point": 0.7568359375,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.03662109375,
+      "hi": 1.55029296875,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -0.29296875,
+      "hi": 1.81884765625,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C08.02": {
+    "point": 3.1982421875,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 2.47802734375,
+      "hi": 3.9306640625,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 2.2379048665364585,
+      "hi": 4.18701171875,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C08.03": {
+    "point": 2.25830078125,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 1.3671875,
+      "hi": 3.1494140625,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 1.0498046875,
+      "hi": 3.466796875,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C08.04": {
+    "point": -0.93994140625,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.69677734375,
+      "hi": -0.1708984375,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.953125,
+      "hi": 0.08544921875,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C08.05": {
+    "point": 1.50146484375,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.79345703125,
+      "hi": 2.20947265625,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 0.5615234375,
+      "hi": 2.4373881022135,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C08.06": {
+    "point": -1.69677734375,
+    "unit": "百分点",
+    "family": "C08",
+    "paired_units": 2048,
+    "planned_units": 2048,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.50244140625,
+      "hi": -0.9033203125,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.7913920084635415,
+      "hi": -0.62255859375,
+      "degenerate": false
+    },
+    "direction": -1,
+    "valid_draws": 20000
+  },
+  "C09.01": {
+    "point": -2.9296875,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -9.375,
+      3.515625
+    ],
+    "direction": 0,
+    "wins": 59,
+    "losses": 74,
+    "ties": 379,
+    "p": 0.22462992985836266,
+    "adjusted_p": 1.0,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": -7.421875,
+      "hi": 1.3671875,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.02": {
+    "point": 3.90625,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -2.1484375,
+      9.765625
+    ],
+    "direction": 0,
+    "wins": 66,
+    "losses": 46,
+    "ties": 400,
+    "p": 0.07212638623517517,
+    "adjusted_p": 0.8655166348221021,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.0,
+      "hi": 8.0078125,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.03": {
+    "point": 5.46875,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -1.171875,
+      11.71875
+    ],
+    "direction": 0,
+    "wins": 83,
+    "losses": 55,
+    "ties": 374,
+    "p": 0.021199549692339257,
+    "adjusted_p": 0.2543945963080711,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.9765625,
+      "hi": 9.9609375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.04": {
+    "point": 1.5625,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -4.8828125,
+      8.0078125
+    ],
+    "direction": 0,
+    "wins": 69,
+    "losses": 61,
+    "ties": 382,
+    "p": 0.539419552281719,
+    "adjusted_p": 1.0,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.734375,
+      "hi": 5.859375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.05": {
+    "point": 8.3984375,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      2.5390625,
+      14.2578125
+    ],
+    "direction": 1,
+    "wins": 80,
+    "losses": 37,
+    "ties": 395,
+    "p": 8.717436729426461e-05,
+    "adjusted_p": 0.0010460924075311752,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 4.296875,
+      "hi": 12.5,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.06": {
+    "point": 4.4921875,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -3.7109375,
+      12.6953125
+    ],
+    "direction": 0,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.171875,
+      "hi": 10.15625,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.07": {
+    "point": 5.6640625,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -0.8467610677083335,
+      11.9140625
+    ],
+    "direction": 0,
+    "wins": 82,
+    "losses": 53,
+    "ties": 377,
+    "p": 0.0156441960518488,
+    "adjusted_p": 0.18773035262218557,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 1.171875,
+      "hi": 9.9609375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.08": {
+    "point": 4.296875,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -1.953125,
+      10.546875
+    ],
+    "direction": 0,
+    "wins": 73,
+    "losses": 51,
+    "ties": 388,
+    "p": 0.05887587328073501,
+    "adjusted_p": 0.70651047936882,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.1953125,
+      "hi": 8.59375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.09": {
+    "point": 4.1015625,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -1.953125,
+      9.9609375
+    ],
+    "direction": 0,
+    "wins": 66,
+    "losses": 45,
+    "ties": 401,
+    "p": 0.057163645246601856,
+    "adjusted_p": 0.6859637429592222,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.0,
+      "hi": 8.203125,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.10": {
+    "point": 4.6875,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      -0.78125,
+      10.15625
+    ],
+    "direction": 0,
+    "wins": 61,
+    "losses": 37,
+    "ties": 414,
+    "p": 0.019690184799846844,
+    "adjusted_p": 0.23628221759816215,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 0.9765625,
+      "hi": 8.3984375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.11": {
+    "point": 8.203125,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      1.4969889322916665,
+      14.84375
+    ],
+    "direction": 1,
+    "wins": 95,
+    "losses": 53,
+    "ties": 364,
+    "p": 0.0006979143875100943,
+    "adjusted_p": 0.008374972650121132,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 3.515625,
+      "hi": 12.700195312499574,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C09.12": {
+    "point": 10.15625,
+    "unit": "百分点",
+    "family": "C09",
+    "paired_units": 512,
+    "planned_units": 512,
+    "adjusted": [
+      3.7109375,
+      16.796875
+    ],
+    "direction": 1,
+    "wins": 97,
+    "losses": 45,
+    "ties": 370,
+    "p": 1.5219409544281822e-05,
+    "adjusted_p": 0.00018263291453138187,
+    "agreement": true,
+    "marginal": {
+      "count": 20000,
+      "lo": 5.6640625,
+      "hi": 14.6484375,
+      "degenerate": false
+    },
+    "valid_draws": 20000,
+    "degenerate": false
+  },
+  "C10.01": {
+    "point": 4.518128024830563,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": 2.931935907195067,
+      "hi": 6.111766095594596,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 2.2335972276254235,
+      "hi": 6.852647715098756,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C10.02": {
+    "point": 3.9116764706661797,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": 2.354782728919528,
+      "hi": 5.481138620313503,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 1.668009473001538,
+      "hi": 6.2675523317178365,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C10.03": {
+    "point": 0.6047262850015918,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.7087040962298302,
+      "hi": 1.9215230265266128,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.2868196983865925,
+      "hi": 2.5810665853875108,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.04": {
+    "point": -0.0017252691627915873,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.093603369048865,
+      "hi": 2.1174302850422224,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -3.1692723776122613,
+      "hi": 3.0982988091927255,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.05": {
+    "point": -0.28495262014159306,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.5680080273354131,
+      "hi": 1.0199790965829763,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.161327682882036,
+      "hi": 1.5912396078260882,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.06": {
+    "point": 0.4822653445349127,
+    "unit": "px",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -0.8339025046631151,
+      "hi": 1.8000690836988191,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -1.4613945089400493,
+      "hi": 2.3620976475645863,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.07": {
+    "point": 5.126860826628043,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": 3.4940811805607868,
+      "hi": 6.820975748550217,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 2.702397163706954,
+      "hi": 7.604936275970442,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C10.08": {
+    "point": 4.242661686064761,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": 2.678866159433795,
+      "hi": 5.8334323625917675,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": 1.9785278733008225,
+      "hi": 6.573408995166159,
+      "degenerate": false
+    },
+    "direction": 1,
+    "valid_draws": 20000
+  },
+  "C10.09": {
+    "point": -0.7310017554234525,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.1013950894465094,
+      "hi": 0.6621900123618074,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.781069012278852,
+      "hi": 1.3076865112599119,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.10": {
+    "point": -1.615200895986734,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -3.748008482137576,
+      "hi": 0.5683250316356223,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -4.741534122408811,
+      "hi": 1.6827966074726215,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.11": {
+    "point": -1.0257385703538002,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -2.323833969947971,
+      "hi": 0.2662502278448968,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.923363669529084,
+      "hi": 0.8032764053743694,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  },
+  "C10.12": {
+    "point": 0.08281778729396061,
+    "unit": "度",
+    "family": "C10",
+    "paired_units": 512,
+    "planned_units": 512,
+    "marginal": {
+      "count": 20000,
+      "lo": -1.4684966601886882,
+      "hi": 1.7213125344243159,
+      "degenerate": false
+    },
+    "adjusted": {
+      "count": 20000,
+      "lo": -2.139513950080202,
+      "hi": 2.5525586198759282,
+      "degenerate": false
+    },
+    "direction": 0,
+    "valid_draws": 20000
+  }
+}

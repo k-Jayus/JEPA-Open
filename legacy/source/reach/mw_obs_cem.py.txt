@@ -1,0 +1,215 @@
+"""Paired full-budget pilots with a fixed goal and independently changeable observation."""
+
+import hashlib
+import json
+import sys
+from time import monotonic
+
+import numpy as np
+import torch
+
+from .frozen_interface_check import digest
+from .mw_frozen_data import save, write_json
+from .mw_frozen_model import STATS
+from .mw_goal_pilot import OUT as G
+from .mw_goal_pilot import objective
+from .mw_obs_forecast import OUT
+from .mw_reach_cem import PLANNER, cem_planner, frontend
+from .mw_reach_data import DST, TASKS, cfg_for, fix, make_env, play, seeds, start
+from .mw_reach_encode import read, restored
+from .mw_reach_rank import checked
+from .mw_reach_samples import HORIZONS
+from .run import D, sha
+
+EPISODES = tuple(range(0, 48, 8))
+GROUPS = {
+    "D": {
+        "raw": ("raw", "raw"),
+        "M": ("MM", "MM"),
+        "F": ("MEAN", "MM"),
+        "G": ("MM", "MEAN"),
+        "B": ("MEAN", "MEAN"),
+    },
+    "J": {"raw": ("raw", "read"), "M": ("MM", "read"), "F": ("MEAN", "read")},
+}
+
+
+def stream(i):
+    rng = torch.Generator(device="cuda").manual_seed(seeds(i)[0])
+    for _ in range(i % 3):
+        for h in HORIZONS:
+            for _ in range(15):
+                torch.randn(h, 300, 20, device="cuda", generator=rng)
+    return rng
+
+
+def replay_cem(i, logs, commands, first):
+    rng = stream(i)
+    check = hashlib.sha256()
+    result = []
+    for j, h in enumerate(HORIZONS):
+        mu = torch.zeros(h, 20, device="cuda")
+        sigma = torch.ones_like(mu)
+        for step, cost in enumerate(logs[j]):
+            noise = torch.randn(h, 300, 20, device="cuda", generator=rng)
+            check.update(noise.cpu().numpy().tobytes())
+            a = mu[:, None] + noise * sigma[:, None]
+            a[:, 0] = mu
+            if not j and not step:
+                np.testing.assert_array_equal(a.transpose(0, 1).cpu().numpy(), first)
+            best = a[:, torch.topk(-torch.as_tensor(cost, device="cuda"), 10).indices]
+            mu, sigma = best.mean(1), best.std(1)
+        result.append(mu[:3].reshape(-1, 4).cpu())
+    x = torch.cat(result)[:99] * torch.tensor(STATS["action_std"]) + torch.tensor(
+        STATS["action_mean"]
+    )
+    np.testing.assert_array_equal(x.numpy(), commands)
+    return check.hexdigest()
+
+
+@torch.inference_mode()
+def main(k, args):
+    torch.set_num_threads(1)
+    import ctypes
+    import os
+
+    from mujoco.egl import egl_ext as egl
+
+    f = ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int)(
+        egl.eglGetProcAddress(b"eglQueryDeviceStringEXT")
+    )
+    os.environ["MUJOCO_EGL_DEVICE_ID"] = str(
+        next(
+            i
+            for i, d in enumerate(egl.eglQueryDevicesEXT())
+            if b"EGL_MESA_device_software" in (f(d, 0x3055) or b"")
+        )
+    )
+    ti = "DJ".index(k)
+    t = TASKS[ti]
+    ref = read(DST / "verified.json")
+    folder = OUT / "cem"
+    folder.mkdir(exist_ok=True)
+    for file in (
+        t + "_input.npz",
+        "samples.npz",
+        "features.npz",
+        "cem/" + k + "_MM.json",
+    ):
+        assert sha(DST / file) == ref["checked"][file]
+    assert read(DST / f"cem/{k}_MM.json")["planner"] == sha(PLANNER)
+    assert sha(G / "image_hand.npz") == read(G / "bridge.json")["image_hand"]
+    hand = np.load(G / "image_hand.npz")["M"][ti, :, 1]
+    u = np.load(DST / (t + "_input.npz"))
+    initial = u["hand"][:, 0]
+    rgb = u["images"][:, 0]
+    pop = np.load(DST / "samples.npz")["a"]
+    w, modules, spec = checked(k)
+    views = restored(k, t)
+    enc = {}
+    design = {
+        "source": sha(DST / "verified.json"),
+        "weights": spec["weights"],
+        "code": sha(__file__),
+        "parent": sha(D / "mw_goal_pilot.py"),
+        "planner": sha(PLANNER),
+        "setup": sha(D / "mw_reach_cem.py"),
+        "rules": sha(OUT / "PILOT.md"),
+        "reader": sha(G / "bridge.json"),
+    }
+    for item in args:
+        group, num = item.split("-")
+        i = int(num)
+        assert i in EPISODES
+        route, goal = GROUPS[k][group]
+        name = f"{k}_{group}_{i:02d}"
+        path = folder / (name + ".npz")
+        meta = path.with_suffix(".json")
+        if meta.exists():
+            old = read(meta)
+            assert old["design"] == design and old["file"] == sha(path)
+            continue
+        begin = monotonic()
+        if route not in enc:
+            enc[route] = frontend(k, route)
+        trans = enc[route]
+        target = views[goal][i, 1:] if k == "D" else w.prop(hand[i : i + 1].astype("f"))
+        losses, ds, cmd, states, frames = [], [], [], [], []
+        fn = objective(w, k, "image" if k == "D" else "read", target, losses)
+        planner = cem_planner(stream(i), fn)
+        env = make_env(cfg_for(t))
+        s, v = start(env, seeds(i)[1])
+        fix(env, v)
+        np.testing.assert_array_equal(initial[i], s[:4])
+        try:
+            for j, h in enumerate(HORIZONS):
+                assert (min(6, (env.steps_left() + 1) // 5), env.elapsed_steps()) == (
+                    h,
+                    1 + 15 * j,
+                )
+                frame = np.ascontiguousarray(env.render())
+                frames.append(frame)
+                if not j:
+                    np.testing.assert_array_equal(frame, rgb[i])
+                z = trans(frame) if j else views[route][i, :1]
+                pr = w.prop(s[None, :4])
+                r = planner.plan(planner, (z, pr), steps_left=h)
+                a = r.actions.cpu().reshape(-1, 4) * torch.tensor(
+                    STATS["action_std"]
+                ) + torch.tensor(STATS["action_mean"])
+                for act in a.numpy():
+                    s, d, done = play(env, act)
+                    ds.append(d)
+                    cmd.append(act)
+                    states.append(s)
+                    if done:
+                        break
+                print(name, j, len(ds), round(monotonic() - begin, 1), flush=True)
+            assert len(ds) == 99 and done
+            cost = torch.stack(losses).cpu().numpy().reshape(7, 15, 300)
+            actions = np.stack(cmd)
+            assert np.isfinite(cost).all() and digest(modules) == spec["weights"]
+            noise = replay_cem(i, cost, actions, pop[i])
+            if not i:
+                assert noise == ref["noise"]
+            _, v2 = start(env, seeds(i)[1])
+            fix(env, v2)
+            np.testing.assert_array_equal(v, v2)
+            for j, act in enumerate(actions):
+                if not j % 15:
+                    np.testing.assert_array_equal(env.render(), frames[j // 15])
+                x, d, done = play(env, act)
+                np.testing.assert_array_equal(x, states[j])
+                assert d == ds[j] and done == (j == 98)
+        finally:
+            env.close()
+        save(
+            path,
+            actions=actions,
+            cost=cost,
+            dist=np.array(ds),
+            states=np.stack(states),
+            obs=np.stack(frames),
+            target=target.cpu().numpy(),
+        )
+        info = {
+            "design": design,
+            "task": t,
+            "episode": i,
+            "group": group,
+            "backend": k,
+            "obs": route,
+            "goal": goal,
+            "noise": noise,
+            "file": sha(path),
+            "success": bool(ds[-1] <= 0.05),
+            "ever": bool(min(ds) <= 0.05),
+            "end_cm": float(100 * ds[-1]),
+            "seconds": monotonic() - begin,
+        }
+        write_json(meta, info)
+        print(json.dumps(info), flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2:])

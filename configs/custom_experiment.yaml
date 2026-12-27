@@ -1,0 +1,9 @@
+# Change only the task, goal or input map. Equal observations share a forecast bank.
+scenario: fixed
+seeds: [99128001]
+policies:
+  - {name: baseline, observation: M, goal: M, readout: roll, task: position}
+  - {name: angle, observation: M, goal: M, readout: roll, task: angle}
+  - {name: other_goal, observation: M, goal: V, readout: roll, task: position, second: true}
+  - {name: corrected, observation: M+, goal: M+, readout: plus, task: position}
+

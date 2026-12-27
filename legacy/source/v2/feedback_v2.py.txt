@@ -1,0 +1,139 @@
+"""Deploy six existing MM policies, own simulator and fresh observations per policy."""
+from vision import *
+from arms_v2 import ARMS
+from queue_v2 import queue
+from pilot_feedback import Controller, dispatch, launch_env, physical, candidates
+from paths_v2 import stream
+import time
+
+
+class FrozenLoop(Controller):
+    # Only the maps used below are loaded. All actual inference paths are inherited.
+    def __init__(self):
+        files=[V1/'fit/reference/M_basis.npz',V1/'lock/decisions.csv']
+        keys=['real','old','shuffle']
+        files.extend(V1/f'fit/updates/{k}_3.npz' for k in keys)
+        check_files(files)
+        specs={v['id']:dispatch(v) for v in rows(files[1]) if v['id'] in ARMS}
+        assert specs=={k:(o,g,False,'pub',-1,False) for k,(o,g) in ARMS.items()}
+        self.net=start('M')
+        self.tau=self.net.tau
+        self.Q=gpu(load(files[0],'deployed_Q')['deployed_Q'])
+        self.coefs={k:gpu(load(f,'coef')['coef']) for k,f in zip(keys,files[2:])}
+
+
+def run_one(ctrl,d,seed):
+    assert set(d)=={'rgb0','prop0','rgbg','propg','action'}
+    banks=[d['action'][j,:,:5*(5-j)] for j in range(5)]
+    for j,a in enumerate(banks):
+        np.testing.assert_array_equal(a,candidates(seed,j)[:,:5*(5-j)])
+        assert len(np.unique(a,axis=0))==64
+    bank=[digest(x) for x in banks]
+    pg=normalize(d['propg'])
+    targets={key:ctrl.encode(d['rgbg'],key) for key in sorted({g for _,g in ARMS.values()})}
+    reset,pr0=d['rgb0'],d['prop0']
+    saved=[]
+    memo={}
+    # Equal keys for both the data and history are required for reuse. Scores for both
+    # possible goals are computed in advance, never transferred across unequal histories.
+    count=np.zeros(5,dtype=int)
+    for rid,(obs,goal) in ARMS.items():
+        env=launch_env(seed,reset,pr0)
+        trace=[]
+        history=[]
+        issued=[]
+        scores=[]
+        parts=[]
+        sel=[]
+        rgb,pr=reset,pr0
+        try:
+            for j,a in enumerate(banks):
+                h=(digest(rgb),digest(pr))
+                sig=(j,obs,tuple(history),*h,bank[j])
+                if sig not in memo:
+                    count[j]+=1
+                    val=ctrl.terminal(rgb,obs,pr,a)
+                    c={}
+                    for k in sorted({g for o,g in ARMS.values() if obs==o}):
+                        cost=ctrl.score(val,targets[k],pg,'pub',-1,False)
+                        visual=(val[0]-targets[k][0]).square().mean((-2,-1))
+                        body=(val[1]-ctrl.net.wm.encode_proprio(pg.expand(64,-1)[:,None])[:,0]).square().mean(-1)
+                        check(visual+body,cost)
+                        assert cost.shape==(64,) and t.isfinite(cost).all()
+                        c[k]=(cpu(cost),cpu(t.stack((visual,body),1)))
+                    memo[sig]=(len(memo),c)
+                ix,sc=memo[sig]
+                cost,comp=sc[goal]
+                pick=int(cost.argmin())
+                u=a[pick,:5]
+                obs_new,_,_,_=env.step_multiple(physical(u).copy())
+                trace.append(h)
+                rgb,pr=obs_new['visual'][-1],obs_new['proprio'][-1]
+                history.append(pick)
+                sel.append(ix)
+                issued.append(u)
+                scores.append(cost)
+                parts.append(comp)
+            saved.append(dict(choice=history,scores=scores,parts=parts,trace=trace,issued=np.concatenate(issued),
+                              uid=sel,end_hash=digest(rgb),goal_hash=digest(cpu(targets[goal][0]))))
+        finally:
+            env.close()
+    z={k:np.stack([r[k] for r in saved]) for k in saved[0]}
+    assert count.sum()==len(memo) and count[0]==4
+    np.testing.assert_array_equal(z['choice'],z['scores'].argmin(-1))
+    np.testing.assert_array_equal(z['scores'],z['parts'].sum(-1))
+    return dict(**z,roles=list(ARMS),bank=bank,counts=count,seed=seed)
+
+
+def audit_legacy(ctrl):
+    i=rank
+    spec=rows(F/'sets/L512/cases.csv')[i]
+    obs=F/f'sets/L512/inputs/{i:04d}.npz'
+    assert sha(obs)==spec['input_file']
+    y=run_one(ctrl,load(obs),int(spec['seed']))
+    src=F/f'predictions/Lfeedback/{i:04d}.npz'
+    assert sha(src)==rows(F/'predictions/Lfeedback/index.csv')[i]['sha256']
+    base=load(src,'roles','choice','scores','trace','bank','chosen')
+    pos=[list(base['roles'][0]).index(r) for r in ARMS]
+    np.testing.assert_array_equal(base['bank'][0],y['bank'])
+    old=base['scores'][0,pos]
+    diff=np.linalg.norm(y['scores']-old)/np.linalg.norm(old)
+    assert diff<1e-5,(i,diff)
+    np.testing.assert_array_equal(base['choice'][0,pos],y['choice'])
+    np.testing.assert_array_equal(base['trace'][0,pos][:,:,[0,2]],y['trace'])
+    np.testing.assert_array_equal(base['chosen'][0,pos],y['issued'])
+    return dict(start=i,comparisons=old.size,relative=diff,flips=0)
+
+
+def run(stage):
+    assert stage in ('loop_dev','loop_confirm')
+    base,n=stream(stage)
+    src=Path('sets')/stage
+    dst=Path('decisions')/stage
+    tab=rows(src/'cases.csv')
+    assert len(tab)==n
+    key=sha(src/'cases.csv')
+    ctrl=FrozenLoop()
+    audit=audit_legacy(ctrl) if stage=='loop_dev' else {}
+    print('legacy',audit,flush=True)
+    handled=0
+    for i in queue(dst,n,1,rank,size):
+        tic=time.monotonic()
+        info=tab[i]
+        p=src/'inputs'/f'{i:05d}.npz'
+        assert int(info['index'])==i and int(info['seed'])==base+i and info['input_hash']==sha(p)
+        z=run_one(ctrl,load(p),base+i)
+        f=dst/f'{i:05d}.npz'
+        save(f,index=i,**z)
+        seconds=time.monotonic()-tic
+        dump(f.with_suffix('.json'),dict(index=i,seed=base+i,file=sha(f),dataset=key,input_hash=info['input_hash'],
+             rank=rank,seconds=seconds,device=os.environ['CUDA_VISIBLE_DEVICES'],batch=bs,
+             new=int(z['counts'].sum()),model_steps=int(z['counts']@np.arange(5,0,-1)*64),utc=utc()))
+        handled+=1
+        print(stage,i,n,round(seconds,2),utc(),flush=True)
+    result=finish(ctrl.net,handled=handled,audit=audit)
+    dump(dst/f'worker{rank}.json',result)
+    print(result)
+
+if __name__=='__main__':
+    run(sys.argv[1])

@@ -1,0 +1,43 @@
+"""Calibration: rollout from t-25. No intermediate images, feedback or labels."""
+from vision import *
+
+def encode(net,group):
+    base=Path('calibration')/group
+    src=base/'input.npz'
+    data=load(src)
+    assert set(data)=={'index','rgb0','rgbg','prop0','action'}
+    ix=data['index']
+    np.testing.assert_array_equal(ix,np.arange(1024))
+    order=np.random.default_rng(70913045).permutation(ix)
+    pi=np.empty_like(ix)
+    pi[order]=np.roll(order,1)
+    assert (pi!=ix).all() and not (data['action']==data['action'][pi]).all((1,2)).any()
+    ii=np.array_split(ix,size)[rank]
+    z=[]
+    for batch in range(0,len(ii),32):
+        ids=ii[batch:batch+32]
+        x=projected(net,'D',data['rgb0'][ids])
+        y=net.basis.expand(x)[:,None]
+        prop=normalize(data['prop0'][ids])[:,None]
+        endpoints=[]
+        for indices in (ids,pi[ids]):
+            cmds=gpu(data['action'][indices]).reshape(len(ids),5,10)
+            r,_=net.rollout(y,prop,cmds)
+            assert r.shape==(len(ids),6,196,384)
+            check(r[:,0],y[:,0])
+            endpoints.append(net.cache(r[:,-1])[0])
+        assert (endpoints[0]!=endpoints[1]).any(1).all()
+        real=projected(net,'D',data['rgbg'][ids])
+        z.append(cpu(t.stack([real,*endpoints,x],1).double()/net.tau))
+    w=np.concatenate(z)
+    outp=base/'features'/f'{rank}.npz'
+    save(outp,index=ii,real=w[:,0],pred=w[:,1],shuffle=w[:,2],start=w[:,3],mispaired=pi[ii])
+    meta=finish(net,rows=len(ii),group=group,file=sha(outp),data=sha(src),authors_model_steps=2*len(ii)*5)
+    dump(outp.with_suffix('.json'),meta)
+    print(group,meta,flush=True)
+
+if __name__=='__main__':
+    net=start('D')
+    for g in sys.argv[1:]:
+        assert g in ('release','balanced','skewed')
+        encode(net,g)

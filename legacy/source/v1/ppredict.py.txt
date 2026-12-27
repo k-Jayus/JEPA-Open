@@ -1,0 +1,38 @@
+"""T23 and the P portion of T29. No access to physical endpoints or future images."""
+from mapping import *
+from physical import pack, primary_origins
+
+
+def compute(data,ii):
+    n=len(ii);saved={};first=0.;trials=0
+    full=pack(data,frames=3);one=pack(data,frames=1)
+    for H,history,names in [(1,one,PMAIN),(3,full,PTHREE)]:
+        raw,readings=maps.variants(history.rgb);pr=normalize(history.proprio);a=gpu(history.commands)
+        results={};vs=[];relative_mse=[];patch={};stored=PFULL if H==1 else PTHREE
+        for name in names:
+            start=maps.patches(raw,readings,name).reshape(-1,H,196,384).repeat_interleave(2,0)
+            require(len(start)<=bs,'P batch too large')
+            y,_=net.rollout(start,pr,a);end=history.take(y);trials+=4*n
+            if name in ('M','real_3','V','mean'):
+                expected=net.wm.predict(net.wm.encode(dict(visual=start,proprio=pr),a[:,:H]))[:,-1,:,:384]
+                first=max(first,check(expected,y[:,H]))
+            if name=='raw':
+                native=end.contiguous();hold=start[:,-1].reshape(n,2,2,1,196,384).expand_as(native)
+                saved[f'hold{H}']=cpu((net.cache(hold)[0].double()/maps.tau)@coef+intercept)
+                saved[f'hold_mse{H}']=cpu((hold-native).double().square().mean((-2,-1)))
+            if name in stored:patch[name]=cpu(end)
+            r=net.cache(end)[0];result=(r.double()/maps.tau)@coef+intercept
+            require(t.isfinite(result).all(),'P probe failure')
+            results[name]=cpu(result);vs.append(cpu(r));relative_mse.append(cpu((end-native).double().square().mean((-2,-1))))
+        if H==1:primary_origins(history,results)
+        saved.update({f'patch{H}':np.stack([patch[k] for k in stored],1),f'patch_names{H}':np.tile(stored,(n,1)),
+            f'r{H}':np.stack(vs,1),f'probe{H}':np.stack(list(results.values()),1),
+            f'mse_native{H}':np.stack(relative_mse,1),f'prop{H}':history.proprio.reshape(n,2,2,H,4),
+            f'action{H}':history.commands.reshape(n,2,2,H+4,10)})
+    return saved,manifest_stats(rollouts=trials,timing_max_relative=first,single=history_ids[1],three=history_ids[3])
+
+if __name__=='__main__':
+    k,name,b=sys.argv[1:];assert k=='P';net=start();maps=Maps(net);history_ids={1:' '.join(PMAIN),3:' '.join(PTHREE)}
+    with np.load(checked(T16/'fit/probe/linear.npz')) as probe:
+        coef=gpu(probe['coef']);intercept=gpu(probe['intercept'])
+    process(k,name,int(b),compute);net.verify()

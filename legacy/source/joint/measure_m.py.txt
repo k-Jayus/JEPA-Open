@@ -1,0 +1,27 @@
+"""M03: unlock archived outcomes only after all nine routes have been scored."""
+from log21 import *
+from metrics21 import interval
+M=ROOT/'mixed';seal=get(M/'sealed.json');assert get(M/'parity.json')['verified']
+assert seal['scores']==sha(M/'scores.npz') and seal['vectors']==sha(M/'row-vectors.npz')
+a=load(M/'scores.npz');j=a['choice'];np.testing.assert_array_equal(j,a['cost'].argmin(-2))
+np.testing.assert_array_equal(j[:,:,:,2,0],j[:,:,:,2,1]);np.testing.assert_array_equal(a['index'],np.arange(512))
+assert a['names'].tolist()==['roll','real3','static']
+f=BACK/'results/errors.npz';assert sha(f)==next(r['sha256'] for r in rows(PLAN/'sources.csv') if r['path'].endswith('backward-response/results/errors.npz'))
+E=load(f)['errors'][:512];n=len(E);ii=np.arange(n);data=[];series=[];allrows=[];r=[]
+for u,o in enumerate(a['obs']):
+ for v,g in enumerate(a['goal']):
+  z=j[:,u,v];meta=dict(route=o+g,n=n,source='posthoc paired MM-512')
+  for q,task in enumerate(('position','angle')):
+   A=E[ii[:,None],z[:,:,q],q];B=E[ii[:,None],z[:,:,1-q],q]
+   b=dict(**meta,task=task,unit=['px','deg'][q])
+   vals=dict(roll=A[:,0],real3=A[:,1],static=A[:,2],swap=B[:,0],match=B[:,0]-A[:,0],vs_real3=A[:,1]-A[:,0],vs_static=A[:,2]-A[:,0],match_real3=B[:,1]-A[:,1],flip_task=(z[:,0,q]!=z[:,0,1-q])*100.,flip_real3=(z[:,0,q]!=z[:,1,q])*100.,flip_static=(z[:,0,q]!=z[:,2,q])*100.,gain_vs_MM=E[ii,j[:,1,1,0,q],q]-A[:,0])
+   for k,vv in vals.items():
+    series.append(vv);data.append(dict(**b,metric=k,mean=np.mean(vv),low95=0.,high95=0.,metric_unit='%' if k.startswith('flip') else b['unit']))
+   r.append(dict(**b,**{k:np.mean(vv) for k,vv in vals.items()}))
+   for h,head in enumerate(a['names']):
+    allrows.append(dict(**b,readout=head,matched=A[:,h].mean(),swapped=B[:,h].mean(),gain=(B[:,h]-A[:,h]).mean(),task_change=int((z[:,h,q]!=z[:,h,1-q]).sum())))
+lo,hi=interval(np.array(series).T,'M')
+for rec,l,h in zip(data,lo,hi):rec.update(low95=l,high95=h)
+table(M/'paired.csv',data);table(M/'S14-nine.csv',r);table(M/'all-heads.csv',allrows)
+for l in r:print(l['route'],l['task'],*[round(l[k],4) for k in ('roll','match','vs_real3','vs_static')])
+dump(M/'audit.json',dict(**identity(),starts=n,routes=9,sealed=sha(M/'sealed.json'),paired=sha(M/'paired.csv'),errors=sha(f),bootstrap=SPEC['descriptive_bootstrap'],evidence='descriptive only'))

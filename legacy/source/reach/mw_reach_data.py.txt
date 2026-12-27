@@ -1,0 +1,237 @@
+"""Paired FAIR Meta-World Reach tasks, input-only controls and a common reference set."""
+
+import sys
+import warnings
+from multiprocessing import get_context
+from time import monotonic
+
+import numpy as np
+from metaworld import _encode_task
+from omegaconf import OmegaConf
+
+from .mw_frozen_data import ROOT, save, write_json
+from .run import D, sha
+
+DST = D / "audit/mw_reach"
+REPO = ROOT / "repo"
+sys.path.insert(0, str(REPO))
+from evals.simu_env_planning.envs.metaworld import make_env, task_name_to_policy
+
+TASKS = ("reach", "reach-wall")
+CFG = {
+    task: next((REPO / "configs/evals/simu_env_planning/mw" / model).glob("*.yaml"))
+    for task, model in zip(TASKS, ("dino-wm", "jepa-wm"), strict=True)
+}
+
+
+def cfg_for(task):
+    cfg = OmegaConf.load(CFG[task])
+    spec = cfg.task_specification
+    assert (
+        spec.task == "mw-" + task
+        and cfg.meta.eval_episodes == 48
+        and cfg.meta.seed == 1
+    )
+    assert (
+        cfg.nodes * cfg.tasks_per_node == 16
+        and cfg.distributed.seed_shift == "horizon_1000"
+    )
+    assert (
+        spec.num_frames == spec.num_proprios == 1
+        and spec.goal_source == "expert"
+        and spec.max_episode_steps == 100
+        and not spec.done_at_succ
+    )
+    assert spec.img_size == cfg.model_kwargs.data.img_size == 224
+    assert (
+        cfg.model_kwargs.data.custom.frameskip == 5
+        and cfg.model_kwargs.wrapper_kwargs.ctxt_window == 2
+    )
+    a = cfg.planner
+    assert [
+        a.horizon,
+        a.num_act_stepped,
+        a.num_samples,
+        a.num_elites,
+        a.iterations,
+        a.var_scale,
+    ] == [6, 3, 300, 10, 15, 1]
+    assert (
+        a.planning_objective.objective_type == "L2"
+        and a.planning_objective.alpha == 0.1
+        and not a.planning_objective.sum_all_diffs
+    )
+    return cfg
+
+
+def seeds(i):
+    local = 1 + 6000 * (i // 3)
+    return local, (local**2 + local * i) % (2**32 - 2)
+
+
+def start(env, seed):
+    env.reset(seed=seed)
+    u = env.unwrapped
+    u._freeze_rand_vec = False
+    u.seeded_rand_vec = True
+    u.seed(int(seed))
+    env.reset(seed=int(seed))
+    _, _, done, _, info = env.step(np.zeros(4, "f"))
+    assert env.elapsed_steps() == 1 and not done
+    return info["state"], u._last_rand_vec.copy()
+
+
+def fix(env, vec):
+    u = env.unwrapped
+    u.set_task(
+        _encode_task(
+            "mw-reach",
+            dict(
+                rand_vec=vec, env_cls=type(u).__bases__[0], partially_observable=False
+            ),
+        )
+    )
+
+
+def play(env, cmd):
+    x, _, done, _, info = env.step(cmd)
+    assert not env.unwrapped._did_see_sim_exception
+    d = np.linalg.norm(env.unwrapped.tcp_center - env.unwrapped._target_pos)
+    assert bool(info["success"]) == (d <= 0.05)
+    return x, d, done
+
+
+def setup(task):
+    global actor, expert, policy
+    warnings.filterwarnings("ignore", message="Constant.*may be too high.*")
+    cfg = cfg_for(task)
+    actor = make_env(cfg)
+    expert = make_env(cfg)
+    policy = task_name_to_policy(cfg.task_specification.task)()
+
+
+def example(item):
+    seed, t = item
+    u = expert.unwrapped
+    u.seeded_rand_vec = True
+    u._freeze_rand_vec = False
+    u.seed(int(seed))
+    x, _ = expert.reset(seed=int(seed))
+    images = []
+    for j in range(t + 26):
+        if j:
+            x = expert.step(policy.get_action(x))[0]
+        if j in (t, t + 25):
+            images.append(expert.render())
+    return u._last_rand_vec.copy(), np.stack(images)
+
+
+def episode(i):
+    _, seed = seeds(i)
+    init, v = start(actor, seed)
+    rgb = actor.render()
+    expert.reset()
+    fix(expert, v)
+    fix(actor, v)
+    x, _ = expert.reset()
+    acts = []
+    for _ in range(100):
+        a = policy.get_action(x)
+        acts.append(a)
+        x, dist, done = play(expert, a)
+    assert done and np.allclose(x[-3:], v[-3:])
+    return v, init, x, np.stack([rgb, expert.render()]), np.stack(acts), dist
+
+
+def controls(item):
+    i, current, wrong = item
+    _, seed = seeds(i)
+    rows = []
+    for goal in (current, wrong):
+        for scripted in (False, True):
+            s, vec = start(actor, seed)
+            fix(actor, vec)
+            log = []
+            for t in range(1, 100):
+                if scripted:
+                    dummy = np.zeros_like(s)
+                    dummy[:3] = s[:3]
+                    dummy[-3:] = goal[:3]
+                    a = policy.get_action(dummy)
+                elif (t - 1) % 15 == 0:
+                    a = np.r_[
+                        np.clip((goal[:3] - s[:3]) / (0.01 * min(15, 100 - t)), -1, 1),
+                        0.0,
+                    ].astype("f")
+                s, d, done = play(actor, a)
+                log.append([d, *a])
+            assert done
+            rows.append(log)
+    return np.array(rows)
+
+
+def main():
+    assert not (DST / "data.json").exists()
+    began = monotonic()
+    rng = np.random.default_rng(26121992)
+    summary = {
+        "code": sha(__file__),
+        "plan": sha(DST / "PLAN.md"),
+        "cfg": {s: sha(p) for s, p in CFG.items()},
+        "test": {},
+        "physical": {},
+    }
+    refs = []
+    for j, task in enumerate(TASKS):
+        with get_context("fork").Pool(10, initializer=setup, initargs=(task,)) as pool:
+            rows = pool.map(episode, range(48), chunksize=2)
+            v, init, goal, rgb, expert_actions, d = map(
+                np.stack, zip(*rows, strict=True)
+            )
+            control = np.stack(
+                pool.map(
+                    controls,
+                    [(i, goal[i, :4], goal[(i + 17) % 48, :4]) for i in range(48)],
+                    chunksize=2,
+                )
+            )
+            assert v.shape == (48, 6) and len(np.unique(v, axis=0)) == 48
+            path = DST / f"{task}_input.npz"
+            save(
+                path,
+                images=rgb,
+                hand=np.stack([init[:, :4], goal[:, :4]], 1),
+                seed=np.array([seeds(i) for i in range(48)]),
+            )
+            summary["test"][task] = sha(path)
+            path = DST / f"{task}_physics.npz"
+            save(
+                path,
+                vec=v,
+                init=init,
+                goal=goal,
+                expert_actions=expert_actions,
+                expert_distance=d,
+                controls=control,
+            )
+            summary["physical"][task] = sha(path)
+            print(task, "episodes", round(monotonic() - began, 1))
+            times = rng.integers(0, 16, 512) * 5
+            cases = pool.map(
+                example, zip(np.arange(512) + 261219920 + j * 1000, times), chunksize=4
+            )
+            ref, views = map(np.stack, zip(*cases, strict=True))
+            assert len(np.unique(np.vstack([v, ref]), axis=0)) == 560
+            refs.append(views)
+            save(DST / f"{task}_index.npz", times=times, vectors=ref)
+            print(task, "reference", len(ref), round(monotonic() - began, 1))
+    reference = np.concatenate(refs)
+    assert reference.shape == (1024, 2, 224, 224, 3)
+    save(DST / "reference.npz", rgb=reference)
+    summary["reference"] = sha(DST / "reference.npz")
+    summary["seconds"] = monotonic() - began
+    write_json(DST / "data.json", summary)
+
+
+if __name__ == "__main__":
+    main()

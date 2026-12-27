@@ -1,0 +1,53 @@
+"""Recompute only MobileNet with W+, including all five possible goal images."""
+from engine import *
+
+@t.inference_mode()
+def main():
+    worker=int(os.environ['EXP_GPU']); size=int(os.environ['EXP_SIZE'])
+    root=BACK/'data/cal'
+    meta=rows(root/'manifest.csv');assert len(meta)==8192
+    model=Encoder(); stamp=sha(__file__)+sha(OUT/'code/engine.py')
+    n=0;start=time.time()
+    def encode(x,plus):
+        return t.cat([model.encode(w,plus) for w in np.split(x,len(x)//32)])
+    def query(r,plus):
+        a=encode(r['rgb0'],plus); g=encode(r['rgbg'],plus)
+        rollout=model.forecast(a,r['prop0'],r['action'])
+        end=encode(r['frames'].reshape(-1,224,224,3),plus).reshape(len(a),4,-1)
+        return dict(M_init=cpu(a),M_goal=cpu(g),M_roll=cpu(rollout),M_image=cpu(end))
+    for chunk in [*range(worker,256,size),*range(256)]:
+        left=32*chunk; filename=f'{left:05}.npz'; path=out('data/cal/'+filename); done=path.with_suffix('.json')
+        if done.exists():continue
+        with ticket(path.with_suffix('.lock')) as own:
+            if not own or done.exists():continue
+            src=BACK/'features/calDM'/filename;note=get(src.with_suffix('.json'))
+            assert sha(src)==note['file']
+            ix=np.arange(left,left+32); ref=load(src);np.testing.assert_array_equal(ref['index'],ix)
+            samples=[]; labels=[]
+            for j,i in enumerate(ix):
+                r=meta[i]; nm=f'{i:06}.npz'
+                inp=root/'inputs'/nm; target=root/'outcomes'/nm
+                assert sha(inp)==r['inputs']==note['inputs'][j] and sha(target)==r['outcomes']
+                x=load(inp,'rgb0','rgbg','prop0','action'); y=load(target,'frames','seed','history','ends','goal')
+                assert int(r['index'])==i and int(r['seed'])==83730000+i==y['seed'] and len(x['action'])==4
+                assert digest(x['action'])==r['cmd_hash'] and digest(x['rgbg'])==r['goal_hash']
+                d=np.vstack([y['goal'],y['ends']]).astype(float)[:,2:5]-y['history'][-1,2:5]
+                d[:,2]=np.angle(np.exp(1j*d[:,2]));labels.append(d)
+                samples.append(dict(**x,frames=y['frames']))
+            offsets=np.stack(labels)
+            np.testing.assert_array_equal(offsets,load(BACK/'scratch/delta8192.npz','offset')['offset'][ix])
+            x={k:np.stack([a[k] for a in samples]) for k in samples[0]}
+            diffs={}
+            if n==0 or chunk%32==0:
+                for k,y in query(x,False).items():
+                    diffs[k]=float(np.linalg.norm((y-ref[k]).astype(float))/np.linalg.norm(ref[k].astype(float)))
+                    assert diffs[k]<1e-4, (k,diffs[k])
+            m=query(x,True)
+            assert all(np.isfinite(v).all() and not np.array_equal(v,ref[k]) and v.shape==ref[k].shape for k,v in m.items())
+            save(path,index=ix,offsets=offsets,**m)
+            dump(done,dict(utc=utc(),left=int(left),worker=worker,old=note['file'],script=stamp,base_check=diffs,file=sha(path)))
+            n+=1
+            if n%4==0 or n==1:print(utc(),worker,n,left,diffs,measure_info())
+    event('calibration_features',worker=worker,shards=n,seconds=time.time()-start,**model.verify())
+
+if __name__=='__main__':main()

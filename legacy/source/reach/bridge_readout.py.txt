@@ -1,0 +1,61 @@
+"""Score the same readout across the already examined and newly generated panels."""
+import numpy as np
+from .bridge_fit import P, FOLLOW, NAMES, rows, dump
+from .bridge_stats import evaluate, write, read_csv
+from .mw_obs_select import O, TASKS, read, read_assets
+from .run import D, sha
+
+
+def main():
+    hp=rows('heads');new=rows('h_test');prev=read_assets('encode')
+    lock=sha(P/'heads.npz')
+    assert read(P/'h_test.json')['heads']==read(P/'new.json')['heads']==lock
+    assert read(P/'heads.json')['control']==sha(P/'CALIBRATION.md')
+    names=[*NAMES,'reverse','direct',*[f'shuffle{i}' for i in range(5)]]
+    outputs={};bank={}; identical={}
+    for t in TASKS:
+        tests={'new':P/f'new_{t}.npz','side':FOLLOW/f'probe_{t}.npz',
+               'old':O/f'{t}_labels.npz'}
+        assert sha(tests['old'])==read(O/'render.json')[t]['targets']
+        for batch,f in tests.items():
+            q=np.load(f);goal=q['goals'][:,2:];label=f'{batch}_{t}'
+            if batch=='old':
+                vals=[prev[k+'_'+t][:,:,2:] for k in 'MDV']
+                equal=q['pixels']==0
+            else:
+                vals=[new[k+'_'+label] for k in 'MDV']
+                rgb=q['rgb'];equal=(rgb[:,:,0]==rgb[:,:,1]).all((-3,-2,-1))
+            x=np.stack(vals).astype(float)
+            assert x.shape==(3,128,2,2,1024)
+            eq=(x[:,:,:,0]==x[:,:,:,1]).all(-1)
+            assert np.all(eq==equal[None]),(t,batch,eq.sum(),equal.sum())
+            identical[label]=int(equal.sum());outputs[label+'_goal']=goal
+            bank[label+'_mask']=equal;bank[label]=x.astype('f')
+            for head in names:
+                if head.startswith('shuffle'):
+                    order=hp['perm_'+head]
+                    z=np.take_along_axis(x,order[:,None,None,None,:],axis=-1)
+                else:z=x
+                b=hp[head]
+                outputs[label+'_'+head]=z@b[:-1]+b[-1]
+    np.savez_compressed(P/'test_bank.npz',**bank)
+    np.savez_compressed(P/'predictions.npz',**outputs)
+    tables=evaluate(P)
+    for name,table in tables.items():write(P/(name+'.csv'),table)
+    old={(r['task'],r['front'],r['head']):r for r in read_csv(O/'readout.csv')}
+    checked=0
+    for r in tables['readouts']:
+        if r['head'] in ('M','D','MD','direct','reverse') and r['batch']=='old':
+            k={'M':'M_pooled','D':'D_pooled','MD':'joint_pooled'}.get(r['head'],r['head'])
+            prior=old[r['task'],r['front'],k]
+            for i,j in [('both','both_poses'),('cm','independent_cm'),('closer','closer_all'),('raw','recovery_pct')]:
+                assert abs(float(prior[j])-r[i])<1.e-8,(r,i,j,prior[j]);checked+=1
+        if r['head'] in ('MD','MDV') and r['batch']!='side':print(r,flush=True)
+    for r in tables['joint']:
+        if r['head'] in ('MD','MDV'):print(r)
+    paths=['test_bank.npz','predictions.npz',*[key+'.csv' for key in tables]]
+    dump(P/'readout.json',dict(code=sha(__file__),stats=sha(D/'bridge_stats.py'),heads=lock,
+              test=sha(P/'h_test.json'),checked=checked,identical=identical,files={k:sha(P/k) for k in paths}))
+
+if __name__=='__main__':
+    main()

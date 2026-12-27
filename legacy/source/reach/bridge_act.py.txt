@@ -1,0 +1,88 @@
+"""Use one calibrated goal readout and compare actual first-branch motion for three inputs."""
+import numpy as np
+from .bridge_fit import P, dump, rows
+from .bridge_stats import write, boot, ci
+from .mw_obs_select import G, O, R, TASKS, read, read_assets
+from .mw_obs_play import replay_task
+from .run import D, sha
+
+
+def main():
+    hp=rows('heads');X=rows('h_test');g=read_assets('behavior_targets')
+    assert read(P/'heads.json')['control']==sha(P/'CALIBRATION.md')
+    assert sha(R/'samples.npz')==read(R/'samples.json')['file']
+    assert sha(G/'selected_J.npz')==read(G/'verified.json')['sources']['selected_J.npz']
+    act=np.load(R/'samples.npz')['u'];kin=np.load(G/'selected_J.npz')
+    ref=read_assets('behavior');pred=read_assets('select')
+    log=dict(code=sha(__file__),heads=sha(P/'heads.npz'),goals=sha(O/'behavior_targets.npz'),
+             design=sha(P/'CALIBRATION.md'),h=sha(P/'h_test.npz'),replay=sha(D/'mw_obs_play.py'),
+             xyz=sha(O/'select.npz'),sample=sha(R/'samples.npz'),kin=sha(G/'selected_J.npz'))
+    out={};summary=[];cases=[];pairs=[]
+    W=boot(range(48),26121996)
+    for t in TASKS:
+        truth=g[t][:,2:];goals=truth[:,None]
+        tag=t+'_';out[tag+'truth']=truth
+        u=truth[:,1]-truth[:,0];u/=np.linalg.norm(u,axis=-1,keepdims=True)
+        selectors={'JEPA':pred['J_'+t+'_xyz'][0],'kin':kin[t+'_kin']}
+        names=[];cmds=[];picks=[];readouts=[]
+        for k in 'MDV':
+            z=X[k+'_action_'+t].astype(float)
+            for h in ['MDV','MD','hand']:
+                goal=z@hp[h][:-1]+hp[h][-1]
+                for model,end in selectors.items():
+                    score=((goal[:,:,:,None,:]-end[:,None,None,:,:])**2).sum(-1)
+                    assert score.shape==(48,2,2,300) and np.isfinite(score).all()
+                    idx=np.argsort(score,axis=3,kind='stable')
+                    s=np.take_along_axis(score,idx[...,9:11],3)
+                    assert np.all(s[...,0]<s[...,1])
+                    sel=np.sort(idx[...,:10],axis=-1)
+                    a=act[np.arange(48)[:,None,None,None],sel].astype(float).mean(3).astype('f')
+                    names.append((k,h,model));picks.append(sel);readouts.append(goal)
+                    cmds.append(a.transpose(1,2,0,3,4))
+        cmd=np.stack(cmds)
+        ends,count=replay_task(t,cmd)
+        results=ends.transpose(0,3,1,2,4,5)
+        assert results.shape==(len(names),48,2,2,2,8)
+        matched=0;matrix={}
+        for j,(k,h,method) in enumerate(names):
+            if k in 'MD' and h in ('MD','hand'):
+                key=[method,k,'joint_pooled' if h=='MD' else h]
+                ix=ref[tag+'n'].tolist().index(key)
+                np.testing.assert_array_equal(picks[j],ref[tag+'elite'][ix,:,:,2:])
+                np.testing.assert_array_equal(results[j],ref[tag+'end'][ix,:,:,2:])
+                matched+=48*4
+            y=results[j,:,:,:,-1,5:]
+            proj=100*((y[:,:,1]-y[:,:,0])*u[:,None]).sum(-1)
+            shift=proj.mean(-1)
+            dist=100*np.linalg.norm(y-goals,axis=-1).mean((1,2))
+            match=100*np.linalg.norm(y-goals[:,:,::-1],axis=-1).mean((1,2))-dist
+            passed=(proj>0).all(1);lo,hi=ci(W@shift)
+            d=dict(task=t,front=k,head=h,method=method)
+            summary.append(dict(**d,mean_cm=shift.mean(),lo=lo,hi=hi,both=passed.sum(),ties=(proj==0).sum(),
+                                match_cm=match.mean(),dist_cm=dist.mean()))
+            matrix[k,h,method]=(shift,passed,match)
+            for i in range(48):
+                cases.append(dict(**d,id=i,poseA=proj[i,0],poseB=proj[i,1],mean_cm=shift[i],
+                                  both=int(passed[i]),dist_cm=dist[i],gain_cm=match[i]))
+        assert matched==48*4*8
+        for method in selectors:
+            for h in ['MDV','MD','hand']:
+                both=np.array([matrix[k,h,method][1] for k in 'MDV'])
+                pairs.append(dict(task=t,method=method,head=h,metric='all3',delta=int(both.all(0).sum()),lo='',hi=''))
+            for h in ['MD','hand']:
+                for k in 'MDV':
+                    delta=matrix[k,'MDV',method][0]-matrix[k,h,method][0]
+                    lo,hi=ci(W@delta)
+                    pairs.append(dict(task=t,method=method,head='MDV-'+h,metric=k+'_cm',delta=delta.mean(),lo=lo,hi=hi))
+        for key,a in [('names',names),('picks',picks),('loc',readouts),('commands',cmd),('states',results),
+                      ('JEPA',selectors['JEPA']),('kin',selectors['kin'])]:out[tag+key]=np.asarray(a)
+        log[t]=dict(unique=count,records=len(names)*48*4,old_checks=matched)
+        print(t,log[t],flush=True)
+    out['raw']=act
+    np.savez_compressed(P/'action.npz',**out)
+    write(P/'action.csv',summary);write(P/'action_cases.csv',cases);write(P/'action_pairs.csv',pairs)
+    log['files']={a:sha(P/a) for a in ('action.npz','action.csv','action_cases.csv','action_pairs.csv')}
+    dump(P/'action.json',log)
+
+if __name__=='__main__':
+    main()

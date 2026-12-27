@@ -1,0 +1,77 @@
+import numpy as np, csv
+from statistics_forward import ROOT, weights, SEEDS
+
+TAGS = ["base", "null", "null-g", "null-both", "zero-both", "shuffle-both", "other-both", "native"]
+
+
+def analysis(w):
+    folder = ROOT / "confirm" / f"{w}M_fresh9127_D83011_8192_3_0.02"
+    n = 2048
+    vals = {}
+    rows = []
+    for tag in TAGS:
+        files = [folder / f"rep_D_{s}_{tag}.npz" for s in SEEDS]
+        if any(not p.exists() for p in files):
+            continue
+        vals[tag] = {}
+        for f in files:
+            with np.load(f) as d:
+                for metric in ["success", "distance", "angle", "loss"]:
+                    assert d[metric].shape == (n,)
+                    vals[tag].setdefault(metric, []).append(
+                        d[metric].astype(float) * (100 if metric == "success" else 1)
+                    )
+    if "base" not in vals:
+        return []
+    for metric in vals["base"]:
+        data = {k: np.stack(v[metric]) for k, v in vals.items()}
+        W = weights(n)
+
+        def report(tag, ref, x, y):
+            v = x - y
+            est = v.mean(1)
+            b = W @ v.mean(0) / n
+            lo, hi = np.percentile(b, [2.5, 97.5])
+            a = dict(
+                world=w,
+                n=n,
+                metric=metric,
+                method=tag,
+                reference=ref,
+                value=x.mean(),
+                baseline=y.mean(),
+                diff=v.mean(),
+                low=lo,
+                high=hi,
+                **dict(zip(map(str, SEEDS), est)),
+            )
+            rows.append(a)
+            if metric == "success":
+                print(
+                    "{world} {method:16} {reference:14} {value:6.2f} {diff:6.2f} [{low:6.2f},{high:6.2f}]".format(
+                        **a
+                    )
+                )
+
+        for k, a in data.items():
+            if k != "base":
+                report(k, "base", a, data["base"])
+            if k not in ("base", "null-both") and "null-both" in data:
+                report("null-both", k, data["null-both"], a)
+        if set(TAGS[:4]) <= data.keys():
+            report(
+                "both-obs",
+                "goal-base",
+                data["null-both"] - data["null"],
+                data["null-g"] - data["base"],
+            )
+    return rows
+
+
+if __name__ == "__main__":
+    rows = analysis("X") + analysis("P")
+    if rows:
+        with open(ROOT / "confirm" / "replication.csv", "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)

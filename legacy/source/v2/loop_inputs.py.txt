@@ -1,0 +1,45 @@
+"""Independent starts for unchanged L512 mechanics and action bank."""
+from paths_v2 import stream, configs, torch, cv2, ProcessPoolExecutor, get_context
+from study import *
+from pilot_physics import moving
+
+
+def generate(arg):
+    stage,i,seed=arg
+    root=Path('sets')/stage
+    name=f'{i:05d}.npz'
+    inp,truth=root/'inputs'/name,root/'truth'/name
+    meta=root/'receipts'/f'{i:05d}.json'
+    if meta.is_file():
+        r=read(meta)
+        assert r['index']==i and r['seed']==seed and r['input_hash']==sha(inp) and r['truth_hash']==sha(truth)
+        return r
+    x,y=moving('L',seed)
+    assert set(x)=={'rgb0','rgbg','prop0','propg','action'}
+    assert x['action'].shape==(5,64,25,2) and not (x['action']==y['goal_cmd']).all((-1,-2)).any()
+    assert all(len(np.unique(u[:,:5*(5-j)],axis=0))==64 for j,u in enumerate(x['action']))
+    save(inp,**x)
+    save(truth,**y)
+    r=dict(index=i,seed=seed,input_hash=sha(inp),truth_hash=sha(truth),reset_hash=digest(y['initial'][0]),
+           start_hash=digest(x['rgb0']),goal_hash=digest(x['rgbg']),cmd_hash=digest(x['action']),attempt=int(y['attempt']))
+    dump(meta,r)
+    return r
+
+
+def run(stage,workers):
+    assert stage in ('loop_dev','loop_confirm')
+    seed,n=stream(stage)
+    assert set(range(seed,seed+n)).isdisjoint(int(r['seed']) for r in rows(V1/'verify/assignment/test-plan.csv'))
+    torch.set_num_threads(1)
+    cv2.setNumThreads(1)
+    configs('DW-P')
+    log('造题 '+stage,'启动',n,'沿用 L512 的初态、目标轨迹和每轮 64 个候选的生成器。')
+    with ProcessPoolExecutor(max_workers=workers,mp_context=get_context('fork')) as proc:
+        records=list(proc.map(generate,[(stage,i,seed+i) for i in range(n)]))
+    assert len({r['reset_hash'] for r in records})==n
+    path=Path('sets')/stage/'cases.csv'
+    table(path,records)
+    log('造题 '+stage,'通过',n,'独立重置，未向规划提供目标命令和物块状态。',path)
+
+if __name__=='__main__':
+    run(sys.argv[1],int(sys.argv[2]))

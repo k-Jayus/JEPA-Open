@@ -1,0 +1,96 @@
+"""Post-selection F1024 evaluation, after independent replay. No fitting."""
+from batches import *
+from fmenu import *
+from measure import errors,summary,factorial, np
+ar,ir,pa=analysis()
+N=1024
+AXES=('position','angle')
+
+def gather():
+    verify('F_replay');verify('F_columns');verify('F1024')
+    chosen=[];ties=[];degenerate=[]
+    for d in shards('Fchoices'):
+        np.testing.assert_array_equal(d['winner'],d['cost'].argmin(-1))
+        require(d['cost'].shape[1:]==(len(COLS),64),'Missing cost panel')
+        np.testing.assert_array_equal(d['cmd_hash'],[records('F')[i]['model_action'] for i in d['index']])
+        chosen.append(d['winner']);ties.append(d['tie'])
+        degenerate.append(np.stack([np.linalg.norm(d['outputs_'+name][...,2:],axis=-1)<1e-8 for name in ('DMV','main_raw_1024_1','main_static_1024_1','main_dynamic_1024_1')],1))
+    winner=np.concatenate(chosen);tie=np.concatenate(ties)
+    require(winner.shape==(N,len(COLS)),'Unexpected F choices')
+    y=source('F',list(range(N)),'truth');cost=errors(y['ends'],y['goal'][:,None]);initial=errors(y['history'][:,-1],y['goal'])
+    contact=y['contacts'].reshape(N,64,-1).sum(-1)>0
+    best=[cost[k]<=cost[k].min(1,keepdims=True)+1e-6 for k in AXES]
+    conflict=~np.any(best[0]&best[1],axis=-1)
+    assigned={key:np.take_along_axis(z,winner,axis=1) for key,z in dict(**cost,contact=contact).items()}
+    aux=dict(index=np.arange(N),seed=np.array([k.seed for k in keys('F')]),conflict=conflict,face=y['face'],
+             first_success=initial['success'],initial_angle=initial['angle'],initial_px=initial['position'],
+             target_contact=y['goal_contact'].reshape(N,-1).sum(1)>0,all_no_contact=~contact.any(1),
+             choice=winner,tie=tie,angle_invalid=np.concatenate(degenerate))
+    for task in AXES:aux[task+'_all_same']=np.ptp(cost[task],axis=1)<=1e-6
+    save('function/actual.npz',**aux,**assigned,**{'all_'+key:z for key,z in cost.items()},all_contact=contact)
+    return winner,tie,conflict,assigned,cost,aux
+
+
+def main():
+    with jobrun('T25',N,'F1024 固定候选与任务几何评价') as p:
+        winner,tie,conflict,a,cost,aux=gather()
+        def col(route,h,task):return COLS.index((route,h,task))
+        def chosen(route,h,q,task):return a[task][:,col(route,h,q)]
+        def both(route,h):return np.stack([chosen(route,h,'both' if h=='main_action' else q,q) for q in AXES],1)
+        out=[];switch=[];diagnostic={};est={};rows=tuple(menu())
+        for j,(r,h,q) in enumerate(COLS):
+            vals={k:z[:,j] for k,z in a.items()};error={k:vals[k]-cost[k].min(1) for k in AXES}
+            subsets={'all':np.ones(N,bool),'conflict':conflict,'compatible':~conflict,'selected_contact':vals['contact'],'selected_free':~vals['contact']}
+            for key,mask in subsets.items():
+                base=dict(**rows[j],stratum=key,n=int(mask.sum()))
+                for typ,val in dict(**vals,regret_position=error['position'],regret_angle=error['angle'],tie=tie[:,j]).items():
+                    st=summary(val[mask]);base[typ]=st['mean'];base[typ+'_sd']=st['sd']
+                out.append(base)
+            if q!='position':continue
+            k=col(r,h,'angle');change=winner[:,j]!=winner[:,k];gap=np.stack([a['position'][:,k]-a['position'][:,j],a['angle'][:,j]-a['angle'][:,k]],axis=1)
+            if r in ('MM','VM','MV') and h=='DMV':
+                if r!='MV':
+                    est[r+'_wrong']=np.stack((a['position'][:,k],a['angle'][:,j]),1);est[r+'_matched']=both(r,h)
+            if h in ('DMV','DV','DM','main_raw_1024_1','main_static_1024_1','main_dynamic_1024_1'):
+                diagnostic[r+'_'+h]=np.column_stack((gap,change))
+            for key in ['all','conflict','compatible']:
+                mask=subsets[key];row=dict(route=r,head=h,stratum=key,n=int(mask.sum()),changed=summary(change[mask])['mean'],
+                    both_better=summary((gap[mask]>0).all(1))['mean'])
+                for axis,t in enumerate(AXES):
+                    row[t+'_matched']=summary(a[t][mask,(j,k)[axis]])['mean'];row[t+'_wrong']=summary(a[t][mask,(k,j)[axis]])['mean']
+                    row[t+'_best']=summary(cost[t][mask].min(1))['mean'];row[t+'_delta']=summary(gap[mask,axis])['mean']
+                    row[t+'_sd']=summary(gap[mask,axis])['sd'];row[t+'_pusher']=summary(a['pusher'][mask,(j,k)[axis]])['mean']
+                switch.append(row)
+        est['action_only']=both('MM','main_action')
+        for module in ['raw','static','dynamic']:est[module+'_plus']=both('MM',f'main_{module}_1024_1_plus')
+        for v in ir.f_contrasts(est).values():require(len(v)==N and np.isfinite(v).all(),'F contrasts incomplete')
+        save('summary/F1024.npz',**est);save('function/switch_pairs.npz',**diagnostic)
+        table(out_task('T25'),out)
+        dump('function/strata.json',dict(conflict=int(conflict.sum()),compatible=int((~conflict).sum()),starts=N,
+             initial_success=int(aux['first_success'].sum()),initial_angle_lt20=int((aux['initial_angle']<20).sum()),initial_angle_lt1=int((aux['initial_angle']<1).sum()),
+             no_goal_contact=int((~aux['target_contact']).sum()),no_candidate_contact=int(aux['all_no_contact'].sum()),
+             invalid_angle_output_by_readout=aux['angle_invalid'].sum((0,2)).tolist(),angle_order=['DMV','raw','static','dynamic']))
+        seal('T25',[out_task('T25'),'function/actual.npz','function/strata.json','summary/F1024.npz'],dict(n=N,menu=len(COLS)))
+        p(N,'几何、预算、谱和历史对照，保留全部起点','已核验',out_task('T25'))
+    with jobrun('T27',N,'功能切换') as p:
+        table(out_task('T27'),switch);seal('T27',[out_task('T27'),'function/switch_pairs.npz','function/replay.csv'])
+        p(N,'MM、VM、MV 任务切换和独立回放','已核验',out_task('T27'))
+    with jobrun('T28',N,'F 固定候选三因素') as p:
+        values={};cells=[]
+        for r,r1 in [('MM','M3M3'),('VM','VM3')]:
+            for task in AXES:
+                panel={}
+                for i,role in enumerate((r,r1)):
+                    for j,m in enumerate(('raw','dynamic')):
+                        for c in ([0,1] if r=='MM' else [1]):
+                            key=f'{i}{j}{c}';method='main_'+m+'_1024_1'+('_plus' if c else '')
+                            panel[key]=chosen(role,method,task,task)
+                            cells.append(dict(route=r,task=task,cell=key,method=method,**summary(panel[key])))
+                    for m in ('main_static_1024_1','main_static_1024_1_plus','main_action'):
+                        error=chosen(role,m,'both' if m=='main_action' else task,task)
+                        cells.append(dict(route=r,task=task,cell=f'control_{i}',method=m,**summary(error)))
+                values.update(factorial(panel,task,r,('perception','geometry','common'),ar))
+        save('joint/fixed.npz',**values);table('joint/cells.csv',cells);table(out_task('T28'),[dict(effect=key,**summary(x)) for key,x in values.items()])
+        seal('T28',['joint/fixed.npz','joint/cells.csv',out_task('T28')]);p(N,'MM 八格与 VM 四格，逐题保存条件效应和交互','已核验',out_task('T28'))
+
+if __name__=='__main__':main()

@@ -1,0 +1,86 @@
+"""V2 calibration of readouts in the original D source coordinates. No WM training."""
+from study import *
+from scipy.linalg import solve,eigvalsh
+
+BASE=V1/'fit/kernel/main_raw_1024_1.npz'
+ORIG=load(BASE,'ridge','scale2')
+N=1024
+MODES={'real':['real'],'pred':['pred'],'joint':['real','pred'],
+       'duplicate':['real','real'],'shuffled':['real','shuffle'],'initial':['real','start']}
+
+def kernel(x,z):
+    s=x@z.T
+    return s+.5*s*s
+
+def predict(h,w):
+    return kernel((w-h['mean'])/h['rho'],h['features'])@h['alpha']+h['label_mean']
+
+def fit(group):
+    root=Path('calibration')/group
+    fs=sorted((root/'features').glob('*.npz'))
+    inp=sha(root/'input.npz')
+    for p in fs:
+        r=read(p.with_suffix('.json'))
+        assert r['file']==sha(p) and r['data']==inp and r['group']==group
+        assert all(MODEL['frozen_modules'][key]==h for key,h in r['frozen'].items())
+    w=join(fs)
+    np.testing.assert_array_equal(np.sort(w['mispaired']),np.arange(N))
+    assert (w['mispaired']!=w['index']).all()
+    d=load(root/'labels.npz')
+    np.testing.assert_array_equal(w['index'],d['index'])
+    y=d['labels']
+    err=0.
+    if group=='release':
+        original=load(V1/'fit/shared/label_inputs.npz','w','labels','parent')
+        np.testing.assert_array_equal(original['labels'],y)
+        np.testing.assert_array_equal(original['parent'],d['parent'])
+        err=np.linalg.norm(w['real']-original['w'])/np.linalg.norm(original['w'])
+        assert err<1.e-4
+        # Retain the exact released calibration rows, even under CPU/GPU rounding differences.
+        w['real']=original['w']
+    assert y.shape==(N,4)
+    mu=w['real'].mean(0)
+    rho=np.sqrt(np.square(w['real']-mu).sum()/N)
+    mean=y.mean(0)
+    eta=float(ORIG['ridge'])
+    report=[]
+    orig=None
+    for tag,blocks in MODES.items():
+        n=N*len(blocks)
+        x=(np.concatenate([w[k] for k in blocks])-mu)/rho
+        z=kernel(x,x)
+        yy=np.tile(y-mean,(len(blocks),1))
+        pen=eta*len(blocks)
+        a=solve(z+pen*np.eye(n),yy,assume_a='pos')
+        resid=np.linalg.norm(z@a+pen*a-yy)/np.linalg.norm(yy)
+        assert resid<1e-10
+        vals=eigvalsh(z,check_finite=True)
+        assert vals.min()>-1e-8
+        df=np.sum(vals/(vals+pen))
+        h=dict(mean=mu,rho=rho,label_mean=mean,scale2=ORIG['scale2'],features=x,alpha=a,ridge=pen)
+        identity=0.
+        if tag=='real':
+            orig=h
+            if group=='release':
+                old=load(BASE)
+                for name,array in h.items():
+                    np.testing.assert_allclose(array,old[name],rtol=1.e-9,atol=1.e-9)
+        if tag=='duplicate':
+            identity=max(np.abs(predict(h,w[k])-predict(orig,w[k])).max() for k in ('real','pred','shuffle','start'))
+            assert identity<1e-8
+            np.testing.assert_allclose(df,report[0]['df'],rtol=1.e-9)
+        dest=root/'heads'/(tag+'.npz')
+        save(dest,**h)
+        report.append(dict(group=group,method=tag,unique_labels=N,rows=n,outputs=4,dual_coefficients=4*n,
+                 stored_centers=n,center_features=x.size,df=df,original_row_error=err,ridge=pen,lambda_mean=pen/n,
+                 label_scale2_pos=ORIG['scale2'][0],label_scale2_angle=ORIG['scale2'][1],rms=rho,
+                 residual=resid,duplicate_max_err=identity,trace=z.trace(),eigen_min=vals[0],eigen_max=vals[-1],
+                 condition=(vals[-1]+pen)/(vals[0]+pen),file=str(dest),sha256=sha(dest)))
+        print(group,tag,'df',df,'resid',resid,'repeat',identity,flush=True)
+    table(root/'fits.csv',report)
+    log('校准 '+group,'通过',len(report),'Raw 核，仅拟合功能头。按平均损失固定正则，重复行与真图基线复现。',root/'fits.csv')
+
+if __name__=='__main__':
+    check_files([BASE,V1/'fit/shared/label_inputs.npz',V1/'fit/metric/main.npz'])
+    for group in sys.argv[1:]:
+        fit(group)

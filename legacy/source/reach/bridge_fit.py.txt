@@ -1,0 +1,72 @@
+"""Fit a single shared, frozen second-stage map on the specified training rows only."""
+import json
+import numpy as np
+from .mw_obs_select import O, TASKS, read, read_assets
+from .mw_obs_analysis import SIDE, side_hash
+from .mw_obs_heads import linear, regularization
+from .run import D, sha
+
+P = D/'audit/calibrated_transfer'
+FOLLOW = SIDE.parent/'transfer_followup'
+NAMES=('M','D','V','MD','MV','DV','MDV')
+SEEDS=range(2026121921,2026121926)
+
+
+def dump(file, data):
+    file.write_text(json.dumps(data,indent=2,ensure_ascii=False,allow_nan=False)+'\n')
+
+
+def rows(file):
+    p=P/(file+'.npz')
+    assert sha(p) == read(p.with_suffix('.json'))['file']
+    return dict(np.load(p))
+
+
+def main():
+    raw=rows('h_cal')
+    cfg=read(P/'h_cal.json')
+    assert cfg['design']==sha(P/'PLAN.md')
+    h={k:np.vstack([raw[k+'_'+t].reshape(1024,1024) for t in TASKS]).astype(float) for k in 'MDV'}
+    ref=side_hash('targets.npz')
+    with np.load(SIDE/'targets.npz') as target:
+        y=np.vstack([target['ref_'+t+'_marker'].reshape(-1,3) for t in TASKS])
+    for i,t in enumerate(TASKS):
+        a=np.load(SIDE/f'ref_{t}.npz')
+        np.testing.assert_array_equal(a['marker'].reshape(-1,3),y[1024*i:1024*(i+1)])
+        np.testing.assert_array_equal(a['marker'][:,0][a['perm']],a['marker'][:,1])
+    prev=read_assets('heads')
+    log=dict(code=sha(__file__),design=sha(P/'PLAN.md'),control=sha(P/'CALIBRATION.md'),
+             cal=sha(P/'h_cal.json'),ref=ref,n=len(y),column_count=1024,form={})
+    out={'y':y,'hand':prev['hand'],'reverse':prev['reverse'],'direct':prev['direct']}
+    for k in [*NAMES,*[f'shuffle{i}' for i in range(len(SEEDS))]]:
+        src='MDV' if k.startswith('shuffle') else k
+        perm=np.tile(np.arange(1024),(3,1))
+        if k.startswith('shuffle'):
+            rng=np.random.default_rng(SEEDS[int(k[-1])]);perm[[0,2]]=np.array([rng.permutation(1024) for _ in range(2)])
+        z=np.array([h[s][:,perm['MDV'.index(s)]] for s in src])
+        penalty=sum(regularization(v) for v in z)
+        x=z.reshape(-1,1024)
+        labels=np.tile(y,(len(src),1))
+        b=linear(x,labels,penalty)
+        # Independent normal equations by mean and within-image deviations.
+        m=z.mean(0);c=m-m.mean(0);v=(z-m).reshape(-1,1024)
+        lhs=c.T@c+(v.T@v+penalty*np.eye(1024))/len(src)
+        rhs=c.T@(y-y.mean(0))
+        b1=np.linalg.solve(lhs,rhs)
+        err=float(abs(b1-b[:-1]).max())
+        np.testing.assert_allclose(b[-1],y.mean(0)-m.mean(0)@b1,rtol=0,atol=1e-10)
+        assert err<1e-10
+        entry={'training':src,'rows':len(x),'penalty':penalty,'decomposition_error':err}
+        if k in ('M','D','MD'):
+            old=prev[('joint' if k=='MD' else k)+'_pooled']
+            diff=float(abs(b-old).max());assert diff<1e-10
+            entry['prior_abs']=diff
+        out[k]=b;out['perm_'+k]=perm
+        log['form'][k]=entry
+        print(k,entry,flush=True)
+    p=P/'heads.npz'
+    np.savez_compressed(p,**out)
+    log['file']=sha(p);dump(P/'heads.json',log)
+
+if __name__=='__main__':
+    main()

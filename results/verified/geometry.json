@@ -1,0 +1,7 @@
+{
+  "max_basis_gram_error": 1.3640719664920198e-09,
+  "relative_nullspace_leak": 1.4642501279284235e-07,
+  "relative_span_residual": 3.610016157948894e-08,
+  "joint_reindex_max_error": 3.774758283725532e-15,
+  "one_sided_relative_change": 2.5066694345427805
+}

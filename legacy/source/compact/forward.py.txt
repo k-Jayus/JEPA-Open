@@ -1,0 +1,120 @@
+"""Fit using just local single-trajectory features, actions, the anchor interface and fixed F."""
+
+from core import World, arr, get, ROOT, sha, np, t
+import sys, json
+
+
+@t.no_grad()
+def build(w, stream="fresh9127", e="M", src="D", seed=83011, rounds=3, ridge=0.02, n=8192):
+    seed = int(seed)
+    n = int(n)
+    rounds = int(rounds)
+    ridge = float(ridge)
+    m = World(w, src, seed)
+    m.model.cuda()
+    m.A = m.A.cuda()
+    m.B = m.B.cuda()
+    dest = ROOT / "confirm" / f"{w}{e}_{stream}_{src}{seed}_{n}_{rounds}_{ridge}"
+    dest.mkdir(exist_ok=True)
+    dic = m.p / f"dictionary_{e}.npz"
+    scale = (get(dic, "weight").shape[0] / float(get(dic, "scale"))) ** 0.5
+    raw = ROOT / "data" / f"{w}_{e}_{stream}_z.npy"
+    cmd = ROOT / "data" / f"{w}_{stream}.npz"
+    z = arr(np.load(raw, mmap_mode="c")[:n]).cuda() * scale
+    u = arr(get(cmd, "cmd")[:n]).cuda()
+    assert u.shape == (n, 7, 10) and z.shape[:2] == (n, 8)
+    W = arr(get(dic, "weight")).cuda() / scale
+    W = W - W.mean(1, keepdim=True)
+    Q = t.linalg.qr(W[:, :-1].double(), mode="reduced")[0].float()
+
+    def old(a):
+        return Q @ (Q.T @ a)
+
+    def new(a):
+        return a - old(a)
+
+    assert (new(W).norm() / W.norm()).item() < 1e-5
+    r = (z @ W) @ m.A
+    zq = z @ Q
+    meta = dict(
+        stream=stream,
+        n=n,
+        rounds=rounds,
+        reg=ridge,
+        seed=seed,
+        world=w,
+        encoder=e,
+        src=src,
+        files={
+            p.name: sha(p)
+            for p in [raw, cmd, dic, m.p / f"dictionary_{src}.npz", m.p / f"{src}_GG_{seed}.pt"]
+        },
+        checks={},
+    )
+
+    def save(tag, M, b=None):
+        if b is None:
+            b = M.new_zeros(M.size(1))
+        assert t.isfinite(M).all() and t.isfinite(b).all()
+        np.savez(dest / f"{tag}.npz", B=M.cpu().numpy(), b=b.cpu().numpy())
+        meta["checks"][tag] = dict(
+            norm=M.norm().item(),
+            parallel=(old(M).norm() / M.norm().clamp(min=1e-20)).item(),
+            bias=b.norm().item(),
+        )
+
+    for space in ("null", "old", "all"):
+        v = z - zq @ Q.T if space == "null" else zq if space == "old" else z
+        X = v[:, 3:].flatten(0, 1).contiguous()
+        C = X.T @ X
+        C.diagonal().add_(ridge * C.diag().mean())
+        L = t.linalg.cholesky(C.double())
+        for branch in (
+            ["real", "shuffle", "zero", "copy", "linear"] if space == "null" else ["real"]
+        ):
+            a = u.roll(1, 0) if branch == "shuffle" else t.zeros_like(u) if branch == "zero" else u
+            cur = r
+            for i in range(rounds):
+                if branch == "copy":
+                    y = cur[:, 2:-1]
+                elif branch == "linear":
+                    y = 2 * cur[:, 2:-1] - cur[:, 1:-2]
+                else:
+                    y = t.stack([m(cur[:, j : j + 3], a[:, j : j + 3]) for j in range(5)], 1)
+                B = t.cholesky_solve((X.T @ (y - r[:, 3:]).flatten(0, 1)).double(), L).float()
+                cur = r + v @ B
+            out = (new(B) if space == "null" else Q @ B if space == "old" else B) @ m.B
+            save(space if branch == "real" else branch, out)
+            if space == "null" and branch == "real":
+                dr = cur - r
+                bias = dr.mean((0, 1))
+                s = (r * dr).sum() / r.square().sum()
+                save("bias", t.zeros_like(out), bias @ m.B)
+                save("scale", s * W)
+                rc = r - r.mean((0, 1))
+                s = (rc * dr).sum() / rc.square().sum()
+                save("affine", s * W, (bias - s * r.mean((0, 1))) @ m.B)
+                ref = (
+                    arr(np.load(ROOT / "data" / f"{w}_{e}_ref_z.npy", mmap_mode="c")[:1024])
+                    .cuda()
+                    .mean(1)
+                    * scale
+                )
+                meta["anchor_change"] = ((ref @ out).norm() / (ref @ W).norm()).item()
+                meta["signal_change"] = (dr.norm() / r.norm()).item()
+                meta["bias_energy"] = (bias.square().mean() / dr.square().mean()).item()
+                print(
+                    w,
+                    "anchor delta",
+                    meta["anchor_change"],
+                    "signal delta",
+                    meta["signal_change"],
+                    "bias energy",
+                    meta["bias_energy"],
+                )
+    (dest / "info.json").write_text(json.dumps(meta, indent=2))
+    print(dest)
+
+
+if __name__ == "__main__":
+    build(*sys.argv[1:])

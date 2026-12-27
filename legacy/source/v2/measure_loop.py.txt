@@ -1,0 +1,89 @@
+"""Regenerate endpoints and paired deltas from independent full-physics replays."""
+from study import *
+from arms_v2 import ARMS
+
+
+def outcomes(traj,g):
+    x=traj.astype(float)-g.astype(float)
+    p=np.linalg.norm(x[...,2:4],axis=-1)
+    rod=np.linalg.norm(x[...,:2],axis=-1)
+    joint=np.linalg.norm(x[...,:4],axis=-1)
+    theta=np.abs(np.arctan2(np.sin(x[...,4]),np.cos(x[...,4])))
+    l=(p<20)&(theta<np.pi/9)
+    pub=(joint<20)&(theta<np.pi/9)
+    assert not (pub&~l).any()
+    return dict(block=l,published=pub,position=p,angle=np.rad2deg(theta),pusher=rod,joint=joint)
+
+
+def run(stage):
+    assert stage in ('loop_dev','loop_confirm')
+    if stage=='loop_confirm':
+        from seal_v2 import verify
+        verify()
+    src=Path('replay')/stage
+    dest=Path('results')/stage
+    log('闭环分析 '+stage,'启动',0,'只使用全部重放通过的终态。')
+    meta=rows(src/'index.csv')
+    tasks=rows(Path('sets')/stage/'cases.csv')
+    assert len(meta)==len(tasks)
+    units=[]
+    for i,r in enumerate(meta):
+        f=src/f'{i:05d}.npz'
+        assert int(r['index'])==i and r['seed']==tasks[i]['seed'] and sha(f)==r['file']
+        assert sha(Path('decisions')/stage/f.name)==r['decision'] and r['truth']==tasks[i]['truth_hash']
+        item=load(f)
+        assert item['roles'].tolist()==list(ARMS) and item['state'].shape==(len(ARMS),25,7)
+        assert int(item['index'])==i and int(item['seed'])==int(r['seed'])
+        units.append(item)
+    q={k:np.stack([u[k] for u in units]) for k in units[0] if k!='roles'}
+    initial=outcomes(q['history'][:,-1],q['goal'])
+    obs=outcomes(q['state'][:,:,4::5],q['goal'][:,None,None])
+    assert len(q['state'])==len(set(q['seed']))
+    p0,a0=initial['position']>=20,initial['angle']>=20
+    masks={'all':np.ones(len(meta),bool),'already':~(p0|a0),'needs_move':p0|a0,
+           'both_miss':p0&a0,'only_pos_miss':p0&~a0,'only_ang_miss':~p0&a0}
+    assert all(x.any() for x in masks.values()) or stage=='loop_dev'
+    tab=[]
+    for key,mask in masks.items():
+        if not mask.any():
+            continue
+        for a,role in enumerate(ARMS):
+            for j in range(5) if key=='all' else [4]:
+                y={k:v[mask,a,j] for k,v in obs.items()}
+                tab.append(dict(stratum=key,n=int(mask.sum()),role=role,step=(j+1)*5,
+                          block_n=y['block'].sum(),published_n=y['published'].sum(),
+                          **{k:v.mean() for k,v in y.items()},ties=q['ties'][mask,a,j].sum()))
+    table(dest/'outcomes.csv',tab)
+    signals={k:obs[k][:,:,-1] for k in obs}
+    save(dest/'series.npz',roles=list(ARMS),seed=q['seed'],state=q['state'][:,:,4::5],goal=q['goal'],start=q['history'][:,-1],
+         choice=q['choice'],ties=q['ties'],**{k+'0':v for k,v in initial.items()},**obs)
+    contrasts=[]
+    units={}
+    for key,signal in signals.items():
+        scale=100 if key in ('block','published') else -1
+        v=signal.astype(float)*scale
+        baseline,o,g,b,old,shuf=v.T
+        def add(k,u):
+            units[key+'_'+k]=u
+            for m,mask in masks.items():
+                if not mask.any():
+                    continue
+                r=u[mask]
+                contrasts.append(dict(stratum=m,n=len(r),metric=key,comparison=k,mean=r.mean(),sd=r.std(ddof=1) if len(r)>1 else '',
+                                    wins=(r>0).sum(),losses=(r<0).sum(),ties=(r==0).sum()))
+        for k,u in [('both_base',b-baseline),('obs_base',o-baseline),('goal_base',g-baseline),('both_obs',b-o),
+                    ('both_goal',b-g),('both_old',b-old),('both_shuffle',b-shuf),('interaction',b+baseline-o-g)]:
+            add(k,u)
+    save(dest/'contrasts.npz',**units)
+    table(dest/'contrasts.csv',contrasts)
+    discordance=(units['block_both_base']!=0).sum()
+    info=dict(starts=len(meta),arms=len(ARMS),trajectories=len(meta)*len(ARMS),discordant=discordance,
+              proportion=discordance/len(meta),calls=sum(int(t['banks']) for t in meta),
+              model_steps=sum(int(t['model_steps']) for t in meta),passes=len(meta)*len(ARMS)*5,
+              tied_first=q['ties'].sum(),receipts=sha(src/'index.csv'))
+    dump(dest/'sample.json',info)
+    print(info)
+    log('闭环分析 '+stage,'通过',len(meta),'物块、发布成功、连续误差、输入角色交互与初始未达标分层。',dest/'outcomes.csv')
+
+if __name__=='__main__':
+    run(sys.argv[1])

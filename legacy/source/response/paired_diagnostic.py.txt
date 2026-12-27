@@ -1,0 +1,24 @@
+"""Post hoc only, on already evaluated confirm starts. No selection on the replication data."""
+from decisions import *
+from deploy.factor import Separate
+
+
+def main():
+    models={'roll':Separate(),'real3':Separate()};models['real3'].net.load_state_dict(t.load('scratch/pair_DM_real3.pt',weights_only=True,map_location='cpu'))
+    y=load('results/errors.npz')['errors'];out=[]
+    for e in 'MDV':
+        n=2048 if e=='M' else 512;path=Path('features')/('confirmM' if e=='M' else 'confirmDV');scores=[]
+        for i in range(0,n,4):
+            a=load(path/f'{i:05d}.npz');x,g,u=[t.from_numpy(a[e+'_'+k]) for k in ('init','goal','roll')]
+            scores.append(np.stack([m(x,g,u)['cost'].numpy() for m in models.values()],1))
+        costs=np.concatenate(scores);js=costs.argmin(2)
+        if e=='M':
+            d=load('results/secondary/pair.npz');np.testing.assert_array_equal(js[:,0],d['choice'][:,d['names'].tolist().index('pair_DM_roll')])
+        save('results/paired_'+e+'.npz',names=np.array(list(models)),choice=js,cost=costs)
+        for size in sorted({512,n}):
+            for k,j in zip(models,js[:size].transpose(1,0,2)):
+                v=y[np.arange(size)[:,None],j,np.arange(2)];w=y[np.arange(size)[:,None],j[:,::-1],np.arange(2)]
+                out.append(dict(route=e,n=size,method=k,px=v[:,0].mean(),deg=v[:,1].mean(),wrong_px=w[:,0].mean(),wrong_deg=w[:,1].mean()))
+        print(utc(),e,flush=True)
+    table('results/paired_diagnostic.csv',out)
+if __name__=='__main__':main()

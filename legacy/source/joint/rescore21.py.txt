@@ -1,0 +1,93 @@
+"""Independent reconstruction of all score families on the reserved first 128.
+No simulator, trajectory predictor, scoring adapter, labels, or terminal outcomes.
+"""
+from log21 import *
+from lock21 import allocation
+from vision import t,normalize,gpu,cpu,start,finish,setup,measure_info
+from deploy.factor import Separate
+from deploy.backward import Backward
+from protocol_checks import h_published_cost_from_cache
+from pool import static
+from collections import defaultdict
+
+@t.inference_mode()
+def check(s):
+    assert s in ('J','H');base=status(s);J=s=='J';n=allocation(s)[1]
+    seal=get(base/'sealed.json');assert seal['cases']==n and seal['index']==sha(base/'decision_index.csv')
+    records=rows(base/'decision_index.csv');inputs=rows(base/'manifest.csv')
+    tm=time.time();system=None
+    if J:setup()
+    else:system=start('') # only to verify the proprioception embedding
+    t.backends.cudnn.allow_tf32=False
+    roll=Separate();real=Separate();last=Separate('last');joint=Backward()
+    real.net.load_state_dict(t.load(BACK/'scratch/pair_DM_real3.pt',weights_only=True,map_location='cpu'))
+    for obj in (roll,real,last,joint):obj.eval().cuda().requires_grad_(False)
+    assert real.steps==roll.steps==joint.steps==(0,2,4) and last.steps==(4,4,4)
+    mats=tuple(np.asarray(a,dtype='f8') for a in static())
+    deviations=defaultdict(list);audit=[];fail=[];sums=defaultdict(int)
+    for i in range(128):
+        def compare(a,b,k):
+            a,b=np.asarray(a,dtype='f8'),np.asarray(b,dtype='f8')
+            assert a.shape==b.shape and np.isfinite(a).all() and np.isfinite(b).all(),(i,k,a.shape,b.shape)
+            err=np.linalg.norm(a-b)/max(1.,np.linalg.norm(b));mx=np.max(np.abs(a-b))
+            deviations[k].append((err,mx,i))
+            if err>1e-4:fail.append(dict(index=i,check=k,relative=err,absolute=mx))
+            return err,mx
+        file=base/'choices'/f'{i:05d}.npz';assert sha(file)==records[i]['sha256']
+        z=load(file);assert int(z['index'])==i
+        if not J:
+            inp=base/'inputs'/file.name;assert sha(inp)==inputs[i]['input']
+            pg=normalize(load(inp,'propg')['propg']).expand(64,-1)
+            with t.backends.cudnn.flags(enabled=True,benchmark=False,deterministic=False,allow_tf32=True):
+                goalbody=cpu(system.wm.encode_proprio(pg[:,None])[:,0])[0]
+        memo={}
+        for p,k in enumerate(z['policies'].tolist()):
+            code,task=k.split('.');q=int(task=='ang');obs=int(code in ('D','E','F','O','P+'));goal=int(code in ('D','E','F','T','P+'))
+            for j in range(1 if J else 5):
+                idx=obs if J else int(z['uid'][p,j]);tail='' if J else str(idx);where=p if J else (p,j)
+                src=z['x%d'%idx];pred=z['u%d'%idx];y=z['y%d'%goal];assert pred.shape==(1,64,5,1023)
+                if not J:assert z['prediction'][idx,:2].tolist()==[digest(src),digest(pred)]
+                if (code,idx) not in memo:
+                    if code in ['P0','P+']:
+                        assert digest(z['body'+tail])==z['prediction'][idx,2]
+                        compare(z['emb'+tail],goalbody,'proprio_encoder')
+                        compare(pred[0,:,-1],z['r'+tail],'last_projection')
+                        v,b,c=h_published_cost_from_cache(z['r'+tail],y[0],z['resid'+tail],z['body'+tail],goalbody)
+                        parts=z[code+'_'+str(j)]
+                        compare(v,parts[:,0],'published_visual');compare(b,parts[:,1],'published_proprio');cost=c[:,None]
+                    elif code in ('A','D','G'):
+                        # Reference FP64 matrix operations on CPU.
+                        diff=np.subtract(pred[0,:,-1],y,dtype=np.float64)
+                        cost=np.sum(np.square(diff@mats[int(code=='G')]),axis=1,keepdims=True)
+                    elif code=='R':
+                        raw=joint.raw(gpu(src),gpu(y),gpu(pred))
+                        m=t.stack([raw[...,:2].square().sum(-1),raw[...,2].square()],dim=-1)
+                        cost=cpu((m+raw[...,3:5].clamp(-6,3).exp()).sqrt()*m.new_tensor([30.,.3*180/np.pi]))[0]
+                    else:
+                        net=real if code in 'BE' else last if code=='K' else roll
+                        x=net.project(gpu(src));target=net.project(gpu(y));future=gpu(pred)[0]
+                        zc=t.cat([net.project(future[:,h]) for h in net.steps],dim=-1)
+                        # Work directly through the two networks, omitting the deployment wrapper.
+                        a=net.net.trajectory(net.net.encode(x.expand(64,-1,-1,-1),zc))
+                        g=net.net.target(net.net.encode(x,target))
+                        compare(cpu(a),z[code+'_v'+tail],code+'_candidate')
+                        compare(cpu(g[0]),z[code+'_g'+tail],code+'_target')
+                        d=a[:,:3]-g[:,:3];beta=.3*d[:,2];ang=t.atan2(beta.sin(),beta.cos())/.3
+                        mean=t.stack([d[:,:2].square().sum(1),ang.square()],dim=1)
+                        residual=a[:,3:].clamp(-6,3).exp()+g[:,3:].clamp(-6,3).exp()
+                        cost=cpu((mean+residual).sqrt()*mean.new_tensor([30.,.3*180/t.pi]))
+                    memo[code,idx]=cost
+                c=memo[code,idx][:,q];native=z['scores'][where];rel,mx=compare(c,native,code+'_score')
+                winner=int(np.argmin(c));original=int(z['choice'][where]);gap=np.sort(native)[:2];sums[k]+=1
+                row=dict(index=i,policy=k,round=j,original=original,rebuilt=winner,gap=gap[1]-gap[0],relative=rel,absolute=mx)
+                audit.append(row)
+                if winner!=original:fail.append(row)
+        if i%32==31:log('independent reconstruction',s,i+1,'of 128','discrepancies',len(fail))
+    assert len(audit)==128*(19 if J else 85)
+    out=ROOT/'audit';table(out/(s+'-rescore.csv'),audit)
+    stats={k:dict(n=len(v),worst_relative=max(v)[0],worst_start=int(max(v)[2]),max_absolute=max(x[1] for x in v)) for k,v in deviations.items()}
+    result=dict(**identity(),branch=s,starts=128,range=[0,127],reconstructed=len(audit),scores=len(audit)*64,groups=sums,statistics=stats,
+                max_relative=max(v['worst_relative'] for v in stats.values()),changed=sum(r['original']!=r['rebuilt'] for r in audit),minimum_gap=min(r['gap'] for r in audit),
+                discrepancies=fail,seconds=time.time()-tm,hardware=measure_info() if J else finish(system),seal=sha(base/'sealed.json'),passed=not fail)
+    dump(out/(s+'-rescore.json'),result);log(s,'discrepancies',len(fail),'choice changes',result['changed'],'max relative',result['max_relative']);assert not fail
+if __name__=='__main__':check(sys.argv[1])

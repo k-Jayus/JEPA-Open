@@ -1,0 +1,84 @@
+"""No outcomes in predictions. The optional true image diagnostic is a separate stage."""
+from vision import *
+from pathlib import Path
+from queue_v2 import queue
+
+
+def terminal(net,x,p0,bank):
+    r=[]
+    for u in gpu(bank).reshape(64,5,10).split(32):
+        y,_=net.rollout(net.basis.expand(x[None]).expand(len(u),1,196,384),p0.expand(len(u),1,4),u)
+        r.append(net.cache(y[:,-1])[0])
+    return t.cat(r)
+
+
+def verify_reference(net):
+    i=rank
+    ref=F/'sets/F1024/inputs'/f'{i:04d}.npz'
+    ref_in=load(ref)
+    old=load(F/'predictions/F1024'/f'{4*(i//4):04d}.npz','terminal','goal_r','obs_r')
+    m=projected(net,'M',np.stack([ref_in['rgb0'],ref_in['rgbg']]))
+    pred=terminal(net,m[0],normalize(ref_in['prop0']),ref_in['action'])
+    return dict(terminal=check(pred,gpu(old['terminal'][i%4,0,:,:1023])),
+                goal=check(m[1],gpu(old['goal_r'][i%4,0])),obs=check(m[0],gpu(old['obs_r'][i%4,0])))
+
+
+def run(stage):
+    pictures=stage.startswith('pictures_')
+    dataset=stage.removeprefix('pictures_')
+    assert dataset in ('dev','confirm','pilot')
+    if dataset=='confirm':
+        from seal_v2 import verify
+        verify()
+    src=Path('sets')/dataset
+    if pictures:
+        assert (Path('scores')/dataset/'choices.json').is_file()
+    index=rows(src/'cases.csv')
+    net=start('DM')
+    audit=verify_reference(net) if dataset=='dev' and not pictures else {}
+    units=queue(Path('predictions')/stage,len(index),4,rank,size) if dataset=='confirm' else range(4*rank,len(index),4*size)
+    for left in units:
+        idx=np.arange(left,min(len(index),left+4))
+        path=Path('predictions')/stage/f'{left:05d}.npz'
+        if path.with_suffix('.json').exists():
+            seen=read(path.with_suffix('.json'))
+            assert seen['file']==sha(path) and seen['dataset']==sha(src/'cases.csv')
+            continue
+        result={}
+        chunk=[]
+        for i in idx:
+            target=src/('endimages' if pictures else 'inputs')/f'{i:05d}.npz'
+            assert sha(target)==index[i]['images' if pictures else 'input_hash']
+            item=load(target)
+            if pictures:
+                assert set(item)=={'rgb'}
+            else:
+                assert set(item)=={'rgb0','prop0','rgbg','propg','action'}
+                assert item['action'].shape==(64,25,2) and digest(item['action'])==index[i]['cmd_hash']
+            chunk.append(item)
+        for name in 'MD':
+            if pictures:
+                end=[]
+                for item in chunk:
+                    end.append(cpu(t.cat([projected(net,name,v) for v in np.array_split(item['rgb'],2)])))
+                result[name+'_image']=np.stack(end)
+            else:
+                x=projected(net,name,np.stack([d['rgb0'] for d in chunk]))
+                goal=projected(net,name,np.stack([d['rgbg'] for d in chunk]))
+                pred=[]
+                for j,d in enumerate(chunk):
+                    pred.append(cpu(terminal(net,x[j],normalize(d['prop0']),d['action'])))
+                result[name+'_pred']=np.stack(pred)
+                result[name+'_goal']=cpu(goal)
+                result[name+'_start']=cpu(x)
+        save(path,index=idx,**result)
+        dump(path.with_suffix('.json'),dict(file=sha(path),dataset=sha(src/'cases.csv'),
+             rank=rank,tau=net.tau,inputs=[index[i]['images' if pictures else 'input_hash'] for i in idx]))
+        if left//(4*size)%4==0:
+            print(stage,left,len(index),utc(),flush=True)
+    info=finish(net,audit=audit)
+    dump(Path('predictions')/stage/f'worker{rank}.json',info)
+    print(info)
+
+if __name__=='__main__':
+    run(sys.argv[1])

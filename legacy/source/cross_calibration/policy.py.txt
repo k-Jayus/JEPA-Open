@@ -1,0 +1,79 @@
+"""MM position and angle decisions. The controller only receives real frames, current proprioception and a bank of commands."""
+from engine import *
+from deploy.factor import Separate
+from pilot_physics import cv2, physical, candidates
+from pilot_gpu import launch_env
+
+# Values encode (W+, R+) respectively. Both observation and goal use the same W.
+CELLS={'C':(False,False),'F':(True,False),'X':(False,True),'Y':(True,True)}
+def roles(split):
+    assert split in ('dev','confirm')
+    return [c+'.'+q for q in (['pos','ang'] if split=='dev' else ['pos']) for c in CELLS]
+
+def inspect_weights():
+    w=locked('weights');f=locked('fit');verify(f['code']);assert pinned()==f['source']
+    assert w['R0']==sha(WEIGHTS/'pair_DM_roll.pt') and w['Rplus']==sha(OUT/'weights/Rplus.pt')
+    assert w['R0']!=w['Rplus'] and w['sampling']==sha(OUT/'audit/sampling.npz')
+    return {k:w[k] for k in ('R0','Rplus')}
+
+class Predictor:
+    def __init__(self):
+        cv2.setNumThreads(1);self.weights=inspect_weights();self.encoder=Encoder()
+        self.heads=[Separate(), Separate()]
+        self.heads[1].net.load_state_dict(t.load(OUT/'weights/Rplus.pt',map_location='cpu',weights_only=True))
+        for h in self.heads:
+            assert h.steps==(0,2,4)
+            h.cuda().eval().requires_grad_(False)
+        self.verify()
+    def verify(self):
+        for i,h in enumerate(self.heads):
+            assert not any(a.training for a in h.modules()) and not any(v.requires_grad for v in h.parameters())
+            path=(OUT/'weights/Rplus.pt') if i else (WEIGHTS/'pair_DM_roll.pt')
+            inputs=t.load(path,map_location='cpu',weights_only=True)
+            assert all(t.equal(inputs[k],v.cpu()) for k,v in h.net.state_dict().items())
+            projection=t.load(WEIGHTS/'grid.pt',map_location='cpu',weights_only=True)
+            assert t.equal(h.grid.cpu(),projection['grid']) and t.equal(h.bias.cpu(),projection['bias'])
+        assert not t.is_grad_enabled() and not t.backends.cuda.matmul.allow_tf32
+        return dict(**self.encoder.verify(),readouts=self.weights)
+    def score(self,head,x,future,g):
+        h=self.heads[head]
+        with t.backends.cudnn.flags(enabled=True,benchmark=False,deterministic=False,allow_tf32=False):
+            v=h.candidates(x,future);target=h.target(x,g);cost=h.select(v,target)['cost'][0]
+        assert cost.shape==(64,2)
+        return cpu(v[0]),cpu(target[0,0]),cpu(cost)
+    @t.inference_mode()
+    def decide(self,src,seed,policies,dispatch=None):
+        assert set(src)=={'rgb0','rgbg','prop0','action'}
+        banks=src['action'];assert banks.shape==(5,64,25,2)
+        for j,b in enumerate(banks):np.testing.assert_array_equal(b,candidates(seed,j))
+        bank=list(map(digest,banks));goals=[self.encoder.encode(src['rgbg'],s) for s in (False,True)]
+        assert not t.equal(*goals)
+        size=(len(policies),5);scores=np.empty((*size,64),'f4');choice=np.empty(size,'i8');uid=np.empty_like(choice)
+        vectors=np.empty((*size,64,5),'f4');targets=np.empty((*size,5),'f4')
+        preds={};memo={};fingerprints=[];trace=[];end=[];issued=[];times=[]
+        for i,tag in enumerate(policies):
+            cell,task=tag.split('.');side,head=CELLS[cell];q=['pos','ang'].index(task)
+            rgb=src['rgb0'];pr=src['prop0'];env=launch_env(seed,rgb,pr);prefix=[];steps=[]
+            try:
+                for j,b in enumerate(banks):
+                    sig=[digest(rgb),digest(pr),digest(np.array(prefix,dtype='f4'))]
+                    steps.append(sig);key=(side,j,*sig,bank[j])
+                    if key not in preds:
+                        begin=time.perf_counter();x=self.encoder.encode(rgb,side);u=self.encoder.forecast(x,pr,b[None])
+                        idx=len(preds);preds[key]=(idx,x,u);fingerprints.append([digest(cpu(x)),digest(cpu(u))]);times.append(time.perf_counter()-begin)
+                    idx,x,u=preds[key];uid[i,j]=idx
+                    if (idx,head) not in memo:memo[idx,head]=self.score(head,x,u,goals[side])
+                    v,g,c=memo[idx,head];vectors[i,j]=v;targets[i,j]=g;scores[i,j]=c[:,q]
+                    assert np.isfinite(c).all() and (c>=0).all()
+                    pick=int(c[:,q].argmin());choice[i,j]=pick;cmd=b[pick,:5].copy()
+                    if dispatch is not None:
+                        line=dict(seed=seed,policy=tag,step=j,obs_plus=side,goal_plus=side,Rplus=head,uid=idx,forecast=fingerprints[idx],trace=sig,bank=bank[j],choice=pick,score=digest(scores[i,j]),command=cmd.tolist())
+                        dispatch.write(json.dumps(line,separators=(',',':'),allow_nan=False)+chr(10));dispatch.flush()
+                    prefix.append(cmd);ob,_,_,_=env.step_multiple(physical(cmd).copy())
+                    rgb=ob['visual'][-1];pr=ob['proprio'][-1]
+                trace.append(steps);end.append([digest(rgb),digest(pr)]);issued.append(np.concatenate(prefix))
+            finally:env.close()
+        np.testing.assert_array_equal(scores.argmin(-1),choice)
+        assert len(set(uid[:,0]))==2 and len(preds)==len(fingerprints)==len(np.unique(uid))
+        assert np.isfinite(vectors).all() and np.isfinite(targets).all()
+        return dict(seed=seed,policies=policies,bank=bank,trace=trace,issued=issued,end=end,uid=uid,prediction=fingerprints,vectors=vectors,targets=targets,scores=scores,choice=choice,forecast_time=times,goal0=cpu(goals[0]),goal1=cpu(goals[1]))

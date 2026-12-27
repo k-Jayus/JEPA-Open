@@ -1,0 +1,201 @@
+"""Formal end points and prespecified diagnostics, read only after a complete replay."""
+from log21 import *
+from lock21 import allocation,locked,filemap
+from metrics21 import errors,success,terms,interval,infer
+from protocol_checks import j_position_margin,h_rounds,paired_diagnostics
+from collections import defaultdict
+from itertools import combinations
+
+UNITS=('px','deg')
+CRITERIA=('position','angle','object','published')
+ACTION=('smooth','short_push','rest')
+
+def route(code,q):
+    return code+'.'+('shared' if code in ('A','D','G','P0','P+') else ('pos','ang')[q])
+
+def pair(expr,q):
+    if expr.startswith('swap'):
+        return route(expr[5],1-q),route(expr[-1],q)
+    a,b=expr.split('-')
+    return route(a,q),route(b,q)
+
+def tails(d):
+    return dict(minimum=np.min(d),p01=np.percentile(d,1),p05=np.percentile(d,5),median=np.median(d),p95=np.percentile(d,95),p99=np.percentile(d,99),maximum=np.max(d),largest_absolute=np.max(np.abs(d)))
+
+def reductions(v):
+    return dict(n=len(v),mean=np.mean(v),median=np.median(v),p90=np.percentile(v,90),sum=np.sum(v))
+
+def read_endpoints(s):
+    assert s in ('J','H') and len(s)==1
+    first,n=allocation(s);base=status(s);J=s=='J';outer=ROOT/s
+    receipt=get(base/'replayed.json');sealed=get(base/'sealed.json')
+    assert receipt['n']==sealed['cases']==n and receipt['replay_errors']==0
+    assert receipt['seal']==sha(base/'sealed.json') and receipt['index']==sha(base/'replay_index.csv')
+    assert sealed['index']==sha(base/'decision_index.csv') and sealed['manifest']==sha(base/'manifest.csv')
+    assert sealed['freeze']==sha(ROOT/'lock/confirm.json') and sealed['stream']==s
+    records=rows(base/'replay_index.csv');inputs=rows(base/'manifest.csv');scored=rows(base/'decision_index.csv')
+    assert len(records)==len(inputs)==len(scored)==n
+    if J:
+        assert sealed['squared_costs']==sha(outer/'squared-costs.npz')
+        fixed=load(outer/'squared-costs.npz');assert fixed['arms'].tolist()==list('CTOF')
+        np.testing.assert_array_equal(fixed['seed'],np.arange(first,first+n))
+    fields=defaultdict(list);margins=[];raw=[];timings=defaultdict(list);per_policy=defaultdict(list)
+    forecast_by_group=defaultdict(int);bytes_scores=0;steps=0
+    for i,(r,m,w) in enumerate(zip(records,inputs,scored)):
+        fn=f'{i:05d}.npz';path=base/'replay'/fn;source=base/'choices'/fn;truth=base/'truth'/fn
+        assert sha(path)==r['replay'] and sha(truth)==r['truth']==m['truth'] and sha(source)==r['decision']==w['sha256']
+        bytes_scores+=source.stat().st_size;data=load(path);names=data['policies'].tolist();cnt=len(names)
+        assert int(data['seed'])==int(r['seed'])==int(m['seed'])==int(w['seed'])==first+i and names==tags(s,i)
+        assert data['contacts'].shape==(cnt,25)
+        end=data['state'] if J else data['state'][:,-1]
+        state0=data['start'];goal=data['goal'];terminal=errors(end,goal);ok=success(end,goal)
+        assert np.isfinite(terminal).all() and ok.shape==(cnt,4)
+        fields['seed'].append(first+i);fields['L0'].append(errors(state0,goal));fields['start_success'].append(success(state0,goal))
+        if J:
+            R=load(source,'C_v','F_v','O_v','T_v','C_g','F_g','O_g','T_g','forecast_time','score_time')
+            np.testing.assert_array_equal(R['C_v'],R['T_v']);np.testing.assert_array_equal(R['O_v'],R['F_v'])
+            a=j_position_margin(np.stack([R['C_v'],R['F_v']]),np.stack([R[k+'_g'] for k in 'CTOF']).reshape(2,2,5))
+            np.testing.assert_array_equal(a['margins'].ravel(),fixed['cost'][i,:,0]-fixed['cost'][i,:,1])
+            margins.append(dict(index=i,seed=first+i,**dict(zip('CTOF',a['margins'].ravel())),lhs=a['lhs'],rhs=a['rhs'],residual=a['residual']))
+            y=load(truth,'ends','contacts');whole=errors(y['ends'],goal);np.testing.assert_array_equal(terminal,whole[data['choice']])
+            raw.append(whole);fields['any_contact'].append(bool(y['contacts'].any()))
+            fields['pusher'].append([float(data['pos_max']),float(data['velocity_max'])]);timings['readout_19'].append(float(R['score_time']))
+            forecast_by_group['shared_J']+=int(w['banks'])
+        else:
+            R=load(source,'uid','forecast_time','stage_time','policy_time','issued')
+            perm=load(truth,'permutation')['permutation'];stages=R['stage_time'];costs=R['policy_time']
+            assert stages.shape==(cnt,5,3) and costs.shape==(cnt,) and R['issued'].shape==(cnt,25,2)
+            timing=stages.sum(-1);timings['policy'].extend(costs);timings['round'].extend(timing.flatten());timings['physical_5'].extend(stages[...,2].flatten())
+            timings['control_equivalent'].extend((stages[...,2]/5).flatten());timings['feedback_reset_and_overhead'].extend(costs-timing.sum(-1))
+            timings['readout_and_dispatch'].extend(stages[...,1].flatten());timings['first_256' if i<256 else 'remaining_12'].append(float(w['seconds']))
+            uids=R['uid'];seen=set();groups={'core':list('ABCDEF'),'published':['P0','P+'],'extra':list('GKR')}
+            for key,group in groups.items():
+                ids=[p for p,k in enumerate(names) if k.split('.')[0] in group]
+                if not ids:continue
+                cur=set(uids[ids].ravel().tolist());forecast_by_group[key]+=len(cur-seen);seen.update(cur)
+                timings[key+'_policy_total_by_start'].append(costs[ids].sum())
+            assert len(seen)==int(w['banks'])
+            fields['published_unique_increment'].append(len(set(uids.flatten()))-len(set(uids[[t for t,k in enumerate(names) if not k.startswith('P')]].flatten())))
+        timings['unique_forecast'].extend(R['forecast_time']);timings['start'].append(float(w['seconds']))
+        timings['generate'].append(float(m['seconds']));timings['replay'].append(float(r['seconds']))
+        for p,k in enumerate(names):
+            fields['err_'+k].append(terminal[p]);fields['ok_'+k].append(ok[p]);fields['pick_'+k].append(data['choice'][p]);fields['tie_'+k].append(data['ties'][p]);fields['contact_'+k].append(data['contacts'][p])
+            if not J:
+                e=errors(np.vstack([state0,data['state'][p,4::5]]),goal)
+                h=h_rounds(e,data['choice'][p],perm);np.testing.assert_array_equal(e[-1],terminal[p])
+                fields['series_'+k].append(e);fields['kind_'+k].append([ACTION.index(a) for a in h['selected']]);fields['uid_'+k].append(R['uid'][p])
+                fields['executed_'+k].append(R['issued'][p]);per_policy[k].append([costs[p],*timing[p]])
+        steps+=cnt*(1 if J else 5)
+    assert steps==sealed['totals']['selected'] and sum(forecast_by_group.values())==sealed['totals']['banks']
+    if J:
+        save(outer/'candidate-errors.npz',errors=np.stack(raw),seed=fields['seed']);table(outer/'margins.csv',margins)
+    X={k:np.asarray(v) for k,v in fields.items()};save(outer/'outcomes.npz',**X)
+    table(outer/'timing.csv',[dict(phase=k,**reductions(a)) for k,a in timings.items()])
+    if per_policy:
+        table(outer/'timing-policy.csv',[dict(policy=k,timing=['trajectory','round1','round2','round3','round4','round5'][j],**reductions(vals)) for k,g in per_policy.items() for j,vals in enumerate(np.array(g).T)])
+    actual=sealed['totals'];expected=19*n if J else 12*n+256*5
+    assert actual['trajectories']==(0 if J else expected) and steps==(expected if J else 5*expected)
+    budget=dict(n=n,decisions=steps,policies_evaluated=expected,physical_paths_generated=65*n if J else n,physical_control_steps=0 if J else expected*25,
+        banks=actual['banks'],forecasts=actual['candidate_paths'],sharing=1-actual['banks']/steps,unique_banks_by_group_core_then_pub_then_extra=forecast_by_group,
+        additional_published_banks_vs_all_others=0 if J else int(sum(X['published_unique_increment'])),
+        bank_requests=steps,unshared_upper_bound=64*steps,peak_MiB=sealed['peak_MiB'],wall_clock_workers=get(ROOT/'logs'/(s+'-status.json'))['elapsed'],workers=sealed['workers'],policy_costs_seconds=actual,scoring_bytes=bytes_scores,
+        generation_wall_seconds=get(base/'inputs.json')['seconds'],replay_wall_seconds=receipt['seconds'],targets_replayed=receipt['targets'],trajectories_replayed=receipt['executed'])
+    dump(outer/'resources.json',budget)
+    return X
+
+def formal(s,X):
+    out=ROOT/s;first,n=allocation(s);M={(k,q):X['err_'+k][:,q] for k in tags(s) for q in range(2)}
+    all_d=terms(M,s);estimates=[];tails_list=[];flips=[];desc=[];diagnoses=[];strata=[];switch=[]
+    for k in tags(s):
+        ep=X['err_'+k];flags=X['ok_'+k];contact=X['contact_'+k];m=len(ep);ties=X['tie_'+k]
+        assert m==(n if k in tags(s,256) else 256)
+        c={'policy':k,'n':m,'position_px':ep[:,0].mean(),'angle_deg':ep[:,1].mean(),'contact_rate':contact.any(1).mean(),'minimum_tied_rate':(ties>1).mean()}
+        for name,v in zip(CRITERIA,flags.T):c[name+'_hits']=v.sum();c[name+'_rate']=v.mean()
+        desc.append(c)
+        for q in range(2):tails_list.append(dict(type='absolute',key=k,n=m,unit=UNITS[q],**tails(ep[:,q])))
+    table(out/'means.csv',desc)
+    size={r['id']:r for r in rows(ROOT/'lock/sample-size.csv')}
+    for r in (a for a in CON if a['branch']==s):
+        key=r['id'];expr=r['expr'];q=int(key[-1]=='A');d=all_d[key];assert d.shape==(n,)
+        if expr.startswith('('):
+            a,b='E-F','B-C';l=M[route('E',q),q]-M[route('F',q),q];v=M[route('B',q),q]-M[route('C',q),q]
+        else:
+            a,b=pair(expr,q);l=M[a,q];v=M[b,q]
+            for label,old,new in zip(CRITERIA,X['ok_'+a].T,X['ok_'+b].T):
+                flips.append(dict(id=key,first=a,second=b,criterion=label,n=n,first_hits=old.sum(),second_hits=new.sum(),retained=(old&new).sum(),rescued=(~old&new).sum(),lost=(old&~new).sum(),neither=(~old&~new).sum(),net_pp=100*(new.mean()-old.mean())))
+        np.testing.assert_array_equal(l-v,d);st=infer(d)
+        estimates.append(dict(id=key,expr=expr,question=r['question'],unit=UNITS[q],first=a,second=b,first_mean=l.mean(),second_mean=v.mean(),**st,planned_power=size[key]['power'],mde90=size[key]['mde90'],planning=size[key]['status']))
+        tails_list.append(dict(type='contrast',key=key,n=n,unit=UNITS[q],**tails(d)))
+        for label,mask in [('initial_pass',X['start_success'][:,q]),('initial_fail',~X['start_success'][:,q])]+([('any_candidate_contact',X['any_contact']),('no_candidate_contact',~X['any_contact'])] if s=='J' else []):
+            strata.append(dict(id=key,stratum=label,n=mask.sum(),gain=np.mean(d[mask]) if mask.any() else None,unit=UNITS[q]))
+    table(out/'estimates.csv',estimates);table(out/'tails.csv',tails_list);table(out/'threshold-flows.csv',flips);table(out/'strata.csv',strata)
+    save(out/'contrasts.npz',**all_d,seed=X['seed'])
+    for a,b in combinations(tags(s),2):
+        count=min(len(X['err_'+a]),len(X['err_'+b]));prepared=dict(first=a,second=b,n=count)
+        z=X['pick_'+a][:count]!=X['pick_'+b][:count]
+        if s=='H':
+            fork=(X['executed_'+a][:count]!=X['executed_'+b][:count]).any(2).reshape(count,5,5).any(2)
+            for j in range(5):
+                switch.append(dict(**prepared,control_end=(j+1)*5,different_pick=z[:,j].sum(),different_segment=fork[:,j].sum(),different_history=fork[:,:j+1].any(1).sum(),fraction_forked=fork[:,:j+1].any(1).mean()))
+        else:switch.append(dict(**prepared,different_pick=z.sum(),fraction_changed=z.mean()))
+    table(out/'divergence.csv',switch)
+    other=[];reference=[]
+    for q in (0,1):
+        pairs=[(a,b) for a in 'GKR' for b in 'CF']+([('C','O'),('C','T'),('O','F'),('T','F')] if s=='J' else [('P0','P+'),('P0','C'),('P+','F')])
+        for aa,bb in pairs:
+            a,b=route(aa,q),route(bb,q);count=min(len(X['err_'+a]),len(X['err_'+b]))
+            left=X['err_'+a][:count,q];right=X['err_'+b][:count,q];metadata=dict(task='PA'[q],first=a,second=b,n=count)
+            reference.append(dict(**metadata,first_mean=left.mean(),second_mean=right.mean(),unit=UNITS[q],gain=(left-right).mean()))
+            for label,old,new in zip(CRITERIA,X['ok_'+a][:count].T,X['ok_'+b][:count].T):
+                other.append(dict(**metadata,criterion=label,first_hits=old.sum(),second_hits=new.sum(),retained=(old&new).sum(),rescued=(~old&new).sum(),lost=(old&~new).sum(),neither=(~old&~new).sum(),net_pp=100*(new.mean()-old.mean())))
+    table(out/'reference-means.csv',reference);table(out/'reference-flows.csv',other)
+    by_n=defaultdict(list)
+    for q in (0,1):
+        def f(k):return M[route(k,q),q]
+        def add(lab,x):by_n[len(x)].append((q,lab,x))
+        values={k:f(k) for k in (list('BCEFOT') if s=='J' else ['B','C','E','F','P0','P+'])}
+        diag=paired_diagnostics(values,s);np.testing.assert_array_equal(diag['guidance'],all_d[s+'09.'+'PA'[q]])
+        for k,v in values.items():add(k,v)
+        if s=='J':
+            for a,b in [('C','O'),('C','T'),('O','F'),('T','F'),('C','F')]:add(a+'-'+b,f(a)-f(b))
+            add('O+T-C-F',diag['roles'])
+        else:
+            add('C-F',diag['five_dim']);add('P0-P+',diag['published']);add('(C-F)-(P0-P+)',diag['difference'])
+        for a in 'GKR':
+            add(a,f(a))
+            for b in 'CF':add(a+'-'+b,f(a)-f(b)[:len(f(a))])
+    for count,items in by_n.items():
+        lo,hi=interval(np.stack([x for q,lab,x in items],axis=1),s)
+        for (q,lab,x),l,h in zip(items,lo,hi):
+            diagnoses.append(dict(label=lab,n=count,task='PA'[q],unit=UNITS[q],mean=x.mean(),low95=l,high95=h,sd=x.std(ddof=1),type='descriptive'))
+    table(out/'supplementary.csv',diagnoses)
+    return estimates
+
+
+def report_rounds(X):
+    out=ROOT/'H';progress=[];motions=[];levels=[]
+    for k in tags('H'):
+        e=X['series_'+k];m=len(e);gain=e[:,:-1]-e[:,1:];c=X['kind_'+k];hit=X['contact_'+k].reshape(m,5,5).any(2)
+        assert gain.shape==(m,5,2) and c.shape==(m,5)
+        for t in range(6):
+            levels.append(dict(policy=k,n=m,actual_t=t*5,position_px=e[:,t,0].mean(),angle_deg=e[:,t,1].mean()))
+        for j in range(6):
+            item=dict(policy=k,n=m,start=5*j if j<5 else 'all',end=5*j+5 if j<5 else 'all',planning_end=5*j+25 if j<5 else 'all')
+            v=gain[:,j:j+1] if j<5 else gain
+            for q in range(2):
+                x=v[...,q];progress.append(dict(**item,task='PA'[q],unit=UNITS[q],improvement=x.mean(1).mean(),positive=(x>0).mean(1).mean(),zero=(x==0).mean(1).mean(),negative=(x<0).mean(1).mean()))
+            u=c[:,j:j+1] if j<5 else c
+            z=dict(**item,decisions=u.size,contact_rate=(hit[:,j] if j<5 else hit.mean(1)).mean())
+            for a,name in enumerate(ACTION):z[name+'_count']=np.sum(u==a);z[name+'_rate']=(u==a).mean(1).mean()
+            motions.append(z)
+    table(out/'at-step.csv',levels);table(out/'segment-gains.csv',progress);table(out/'last-five.csv',[a for a in progress if a['start']==20]);table(out/'selected-actions.csv',motions)
+
+def main(s):
+    assert s in ['J','H'];out=ROOT/s;start=time.time();X=read_endpoints(s);r=formal(s,X)
+    if s=='H':report_rounds(X)
+    paths=[out/f for f in ('estimates.csv','means.csv','outcomes.npz','contrasts.npz','supplementary.csv','timing.csv','threshold-flows.csv','strata.csv','tails.csv','resources.json','divergence.csv','reference-means.csv','reference-flows.csv')]
+    paths.extend([out/f for f in (('candidate-errors.npz','margins.csv','squared-costs.npz') if s=='J' else ('at-step.csv','segment-gains.csv','last-five.csv','selected-actions.csv','timing-policy.csv'))])
+    assert len(r)==22
+    dump(out/'statistics.json',dict(**identity(),seconds=time.time()-start,n=len(X['seed']),branch=s,family=44,estimates=len(r),results=filemap(paths),replay=sha(status(s)/'replayed.json'),lock=sha(ROOT/'lock/confirm.json')))
+    log('estimates',s,len(X['seed']),len(r),'await independent checks')
+if __name__=='__main__':main(sys.argv[1])

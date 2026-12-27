@@ -1,0 +1,234 @@
+{
+  "legacy/source/reach/mw_servo.py.txt": {
+    "source": "mw_servo.py",
+    "sha256": "b00b7296affd0c362b0a01c08cfcc49aa0c5130c5e2c15d2699f1bceaec10d48"
+  },
+  "legacy/source/reach/mw_obs_cem.py.txt": {
+    "source": "mw_obs_cem.py",
+    "sha256": "5addf3343e32017ce3775eafd8c79aef2620bb2eebc134ca120bdb51d73143f5"
+  },
+  "legacy/source/reach/mw_reach_model.py.txt": {
+    "source": "mw_reach_model.py",
+    "sha256": "b96d0d9ab27dee7676e48aebfb7100a41dd00fc493f285226d1f30623131cd78"
+  },
+  "legacy/source/reach/mw_reach_front.py.txt": {
+    "source": "mw_reach_front.py",
+    "sha256": "ab324d8560fd83dc5ffc88401943336ceaec6bf15223052fd51e367fe46afd56"
+  },
+  "legacy/source/reach/mw_reach_encode.py.txt": {
+    "source": "mw_reach_encode.py",
+    "sha256": "85c8e8d596f85a78c550f217a5b387255d3b9e6a91eb33917c7bfd2b1ba3a02e"
+  },
+  "legacy/source/reach/mw_reach_cem.py.txt": {
+    "source": "mw_reach_cem.py",
+    "sha256": "93644b9e51b9f1d9657f13137b27e3faca45f08bdf40389a0a7fbf1b8e34dc58"
+  },
+  "legacy/source/reach/mw_reach_data.py.txt": {
+    "source": "mw_reach_data.py",
+    "sha256": "7c5c13c5638276d5bcdddf58e512cf5acbf312b84a7b59c752e6c71f4bad72b7"
+  },
+  "legacy/source/reach/mw_obs_play.py.txt": {
+    "source": "mw_obs_play.py",
+    "sha256": "1d3b6b87743694897c92c02321be5a311d7753d784845577635eb7270985a245"
+  },
+  "legacy/source/reach/bridge_act.py.txt": {
+    "source": "bridge_act.py",
+    "sha256": "f129cde015fd5f6e53f236fa69ee3cd5c31da15053ede1c27db68e09ca384749"
+  },
+  "legacy/source/reach/bridge_features.py.txt": {
+    "source": "bridge_features.py",
+    "sha256": "e3fdc4972b9f43e9bb47b8d8bfe0c3fe780fecfdbc6609a22b5b42df73b9c864"
+  },
+  "legacy/source/reach/bridge_fit.py.txt": {
+    "source": "bridge_fit.py",
+    "sha256": "47e94be76472109ca7c942222be7a097257eed62b0fb131299b702a65a5e24d0"
+  },
+  "legacy/source/reach/bridge_stats.py.txt": {
+    "source": "bridge_stats.py",
+    "sha256": "daa05880c5e67b26da34916844a0ea4fe0d508eeff26f4033f857153cd0617c2"
+  },
+  "legacy/source/reach/bridge_readout.py.txt": {
+    "source": "bridge_readout.py",
+    "sha256": "81c38d2071826c2941d438438612f4b37c39c538cb1df013022299d71b4cd634"
+  },
+  "legacy/source/reach/mw_obs_heads.py.txt": {
+    "source": "mw_obs_heads.py",
+    "sha256": "9016a193ac63d920dc8867a28453e9679f7621b76d42937167907c5c34eb0479"
+  },
+  "legacy/source/v1/cem_core.py.txt": {
+    "source": "cem_core.py",
+    "sha256": "68016fa5da9244642ab81652753a82999fc4d0d9bc89a3e5e8135daaadaf3a46"
+  },
+  "legacy/source/v1/feedback.py.txt": {
+    "source": "feedback.py",
+    "sha256": "c8734552d0a4f8762a91e33bb26148895552e248cf82813b1666a588b0a80b64"
+  },
+  "legacy/source/v1/lreplay.py.txt": {
+    "source": "lreplay.py",
+    "sha256": "bb3267ea0ccb5fb80f3dcb732ac11931faa79d02269ff11dfc3a064e88014628"
+  },
+  "legacy/source/v1/qpredict.py.txt": {
+    "source": "qpredict.py",
+    "sha256": "a89488359273268fd60225b9d6cdf768d3be755e9de15e96300afaf528b8481a"
+  },
+  "legacy/source/v1/feval.py.txt": {
+    "source": "feval.py",
+    "sha256": "4a397244554a4bc9b598a2a40cf03fdde2048d68208c8e8e3e09e052aef3b9bb"
+  },
+  "legacy/source/v1/ppredict.py.txt": {
+    "source": "ppredict.py",
+    "sha256": "315cc7b7b7f7c4dabc58cdc448a513d1c885c630a8fae9fb5f44efc6322f55a3"
+  },
+  "legacy/source/v1/geval.py.txt": {
+    "source": "geval.py",
+    "sha256": "ab19c143be40437c456ec4c68dce3071869045a62ed6d54e6dad270d4990cff3"
+  },
+  "legacy/source/v1/mapping.py.txt": {
+    "source": "mapping.py",
+    "sha256": "e265963314d398342eba47172a94faed6b83b41adf8fe5e253b03fc80bea6c0b"
+  },
+  "legacy/source/v1/geometry.py.txt": {
+    "source": "geometry.py",
+    "sha256": "b20dfa2b1ff76d47fddbbe92115fad0e85a36b14a4641dc7c5b2d777fec3c378"
+  },
+  "legacy/source/v2/fit_v2.py.txt": {
+    "source": "fit_v2.py",
+    "sha256": "4fe69df1943cdd5f2b740523daca96da5e6445a4d425ae75345d312b0d91c863"
+  },
+  "legacy/source/v2/score_v2.py.txt": {
+    "source": "score_v2.py",
+    "sha256": "6b9b2bf453d31b73397b9bf092ce6518c17b3ef86abc3893a6a6445e0e2a7019"
+  },
+  "legacy/source/v2/feedback_v2.py.txt": {
+    "source": "feedback_v2.py",
+    "sha256": "553de05a5509d1d8f6d9c452dbbab57543e9664f43ffe4a0338609b6d9ef704c"
+  },
+  "legacy/source/v2/measure_loop.py.txt": {
+    "source": "measure_loop.py",
+    "sha256": "809d58eabca67e7fa808b4b5699dc6119aac7c771b4177a7caa16d494feb098c"
+  },
+  "legacy/source/v2/loop_inputs.py.txt": {
+    "source": "loop_inputs.py",
+    "sha256": "726730dbcc396a64dc736fcaea7c329167320ccd97a10d319ba56081b1b51800"
+  },
+  "legacy/source/v2/represent.py.txt": {
+    "source": "represent.py",
+    "sha256": "109568710b168b1d1c266483210bd20157d2ff377163118a32ed869d06da890a"
+  },
+  "legacy/source/v2/forecast.py.txt": {
+    "source": "forecast.py",
+    "sha256": "e696b5f41b8469a6178079102074c325aea4d29d3004e2836d49b76505ddc855"
+  },
+  "legacy/source/v2/kinematics.py.txt": {
+    "source": "kinematics.py",
+    "sha256": "5a039c2fad28df7ad5c4cf7c004b34cecce095ad72322b3d4ee93087677dd66d"
+  },
+  "legacy/source/compact/forward.py.txt": {
+    "source": "forward.py",
+    "sha256": "1a540f519a02c60092a70c040f9e5369fb9bf37176642dade878a3848ed7a906"
+  },
+  "legacy/source/compact/replication.py.txt": {
+    "source": "replication.py",
+    "sha256": "87df3cbec7386ffb0493cf7b0e6b377b34fe44304d1e80d17afdab5c168ba056"
+  },
+  "legacy/source/compact/dw_fit_local.py.txt": {
+    "source": "dw_fit_local.py",
+    "sha256": "86c27e73a6dd14effeeaf7b950e22cf45a9447b9a0cb34f2dbee6d19f5ee4489"
+  },
+  "legacy/source/compact/dw_eval_local.py.txt": {
+    "source": "dw_eval_local.py",
+    "sha256": "1b7bf06d31b6f831b0d0c5ae4e442b0e67930b071b7bde83a9a4212b1e05277a"
+  },
+  "legacy/source/response/fit_pair.py.txt": {
+    "source": "fit_pair.py",
+    "sha256": "683bae0b9d45586a032abb47c766ce0253508b4de469efa8ecd71a8c6dda3dde"
+  },
+  "legacy/source/response/fit_real3.py.txt": {
+    "source": "fit_real3.py",
+    "sha256": "71d43c49bdb63944c0f7098a57aaecbeac69193c9fb2cd589622eba5d1dabe43"
+  },
+  "legacy/source/response/retarget.py.txt": {
+    "source": "retarget.py",
+    "sha256": "f13129aacab2084a8eddbba24202bca342fa585a165a0892591907e7cb644391"
+  },
+  "legacy/source/response/generate.py.txt": {
+    "source": "generate.py",
+    "sha256": "86a257d8ef55609d86244b9643f7a68175d41eaa0ee766ff6ec4dc40d151231a"
+  },
+  "legacy/source/response/replica.py.txt": {
+    "source": "replica.py",
+    "sha256": "f16d8ef1ef66469a8f64f095680a97050cb58a95e64c8898e8bd9020cad2a88a"
+  },
+  "legacy/source/response/paired_diagnostic.py.txt": {
+    "source": "paired_diagnostic.py",
+    "sha256": "3207f97b97b92f03eb7bca6578fef6a3ab43b308d0a2a5901da490dfe8fdcbad"
+  },
+  "legacy/source/joint/metrics21.py.txt": {
+    "source": "metrics21.py",
+    "sha256": "6b995f89f096e80f019ff88ff6b6ac855c1f849b429b87aab6856726ea35bdeb"
+  },
+  "legacy/source/joint/score21.py.txt": {
+    "source": "score21.py",
+    "sha256": "3a36bc336048e3a4b7405819a27916f1cbda6c5475de98bde4e761d92e84d6d0"
+  },
+  "legacy/source/joint/formal21.py.txt": {
+    "source": "formal21.py",
+    "sha256": "b2048cbf9984193b3b3c9f63cf52dbb3d00d2d5c77c7331a82f7560a0aed1a6d"
+  },
+  "legacy/source/joint/adapter21.py.txt": {
+    "source": "adapter21.py",
+    "sha256": "ce1f07b65de3e8a019dd2d7db5fa9a070b17f4e1f8b8822c00c80c41f82f1ef7"
+  },
+  "legacy/source/joint/generate21.py.txt": {
+    "source": "generate21.py",
+    "sha256": "ae42cc8f810b1de6b6b8fe919180ff68f0d554d67cd7484f76e12453c5fe56fb"
+  },
+  "legacy/source/joint/budget21.py.txt": {
+    "source": "budget21.py",
+    "sha256": "86b28ef977e2a9b0cc985474bc7b1d3f4f8811108cce380435b2ca15bd77059b"
+  },
+  "legacy/source/joint/measure_m.py.txt": {
+    "source": "measure_m.py",
+    "sha256": "70b2e254e3495a10de52ad57541d977f759b2b117239d41ab1cdd02f03f13cbb"
+  },
+  "legacy/source/joint/rescore21.py.txt": {
+    "source": "rescore21.py",
+    "sha256": "885d9a0abe5418daba51b2268c2d1adc30d994548a6319467b8bf1c11f398a57"
+  },
+  "legacy/source/joint/replay21.py.txt": {
+    "source": "replay21.py",
+    "sha256": "20c62cb0ff9436f787f2a10eea69478e0136fa6bee51ef3f790db826711be944"
+  },
+  "legacy/source/cross_calibration/calibration.py.txt": {
+    "source": "calibration.py",
+    "sha256": "94d82b7d5acbc0b0723c9f4ece013d0800409b8ea4e70697e5c26a130cae8236"
+  },
+  "legacy/source/cross_calibration/fit.py.txt": {
+    "source": "fit.py",
+    "sha256": "5791fdc37e7de6dbd1c48c6d63264e61ecfb416399dee8b381b143002d057f0f"
+  },
+  "legacy/source/cross_calibration/feedback.py.txt": {
+    "source": "feedback.py",
+    "sha256": "4f35730732366db643970522238accbff0b82c1aaf6de6115d10c06304804a42"
+  },
+  "legacy/source/cross_calibration/generate.py.txt": {
+    "source": "generate.py",
+    "sha256": "d348bbe3eea9865c54928d486776c64a2b0eef6a41cd8306fc6b874dfd7649ed"
+  },
+  "legacy/source/cross_calibration/contrasts.py.txt": {
+    "source": "contrasts.py",
+    "sha256": "eb33fb7e53e046927de5b13cdcc20926c9cec152179db89e8b1a171de436583d"
+  },
+  "legacy/source/cross_calibration/policy.py.txt": {
+    "source": "policy.py",
+    "sha256": "97e6af59b6171cdfa09039c7a1ccc8bbbeff8ad4408f33a9337534c955c4498b"
+  },
+  "legacy/source/cross_calibration/engine.py.txt": {
+    "source": "engine.py",
+    "sha256": "2a0d0e54c0f19fdedcaa1bc1701fea54d4874e4c08108e7129d1277a5168c49b"
+  },
+  "legacy/source/cross_calibration/replay.py.txt": {
+    "source": "replay.py",
+    "sha256": "7cdb8ebaa11368824ef0e91c5c6fff31962a3782323a9d7d80a6ca940c4ec7ff"
+  }
+}

@@ -1,0 +1,217 @@
+"""Frozen publisher backends. Compare the small rollout loop to publisher methods."""
+
+import sys
+from time import monotonic
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from .frozen_interface_check import digest
+from .mw_frozen_check import TD, method, reference
+from .mw_frozen_data import ROOT, write_json
+from .mw_frozen_model import (
+    CHECKPOINT,
+    REPO,
+    STATS,
+    ProprioceptiveEmbedding,
+    World,
+    tensor,
+)
+from .mw_reach_data import DST, TASKS, cfg_for
+from .mw_reach_encode import read, restored
+from .run import D, sha
+
+sys.path.insert(0, str(ROOT / "reach_deps"))
+from app.plan_common.models.AdaLN_vit import vit_predictor_AdaLN
+
+JFILE = ROOT / "jepa_mw.pt"
+JHASH = "c3297772c7af4e84c28bd0c0937e22398a888848305014bb3ab3f1508a310bd8"
+
+
+class JepaWorld(World):
+    def __init__(self):
+        assert sha(JFILE) == JHASH
+        ckpt = torch.load(JFILE, map_location="cpu", weights_only=True)
+        assert ckpt["epoch"] == 50
+        cfg = cfg_for("reach-wall").model_kwargs.pretrain_kwargs
+        assert (
+            cfg.predictor.pred_type == "AdaLN"
+            and cfg.action_encoder.action_encoder_inpred
+            and cfg.predictor.use_rope
+        )
+        self.predictor = vit_predictor_AdaLN(
+            img_size=224,
+            patch_size=14,
+            num_frames=4,
+            tubelet_size=1,
+            embed_dim=384,
+            predictor_embed_dim=384,
+            depth=6,
+            num_heads=16,
+            use_silu=False,
+            use_rope=True,
+            local_window=(3, -1, -1),
+            use_activation_checkpointing=False,
+            action_dim=20,
+            proprio_dim=4,
+            act_mlp=False,
+            prop_mlp=False,
+            proprio_encoder_inpred=False,
+            action_encoder_inpred=True,
+            proprio_encoding="feature",
+            proprio_emb_dim=16,
+            proprio_tokens=0,
+            init_scale_factor_adaln=10,
+        )
+        self.proprio_encoder = ProprioceptiveEmbedding(
+            num_frames=4, tubelet_size=1, in_chans=4, embed_dim=16, shift_input=False
+        )
+        for k in ("predictor", "proprio_encoder"):
+            module = getattr(self, k)
+            module.load_state_dict(
+                {a.removeprefix("module."): v for a, v in ckpt[k].items()}, strict=True
+            )
+            module.eval().requires_grad_(False).cuda()
+        for k in ("action_mean", "action_std", "proprio_mean", "proprio_std"):
+            setattr(self, k, tensor(STATS[k]))
+
+    def predict(self, z, p, a, amp=False):
+        b, t, d = a.shape
+        assert d == 20 and z.shape[1:] == (256, 384) and p.shape[1:] == (256, 16)
+        x = z.reshape(-1, 1, 1, 16, 16, 384).expand(b, -1, -1, -1, -1, -1)
+        r = p[:, None].expand(b, -1, -1, -1)
+        for j in range(t):
+            with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+                f, _, g = self.predictor(x, a[:, max(0, j - 1) : j + 1], r)
+            v = f[:, -1:].reshape(b, 1, 1, 16, 16, 384).float()
+            q = g[:, -1:].float()
+            x = torch.cat((x[:, -1:], v), 1)
+            r = torch.cat((r[:, -1:], q), 1)
+        return v.reshape(b, 256, 384), q[:, 0]
+
+
+def backend(k):
+    assert k in ("D", "J")
+    w = World() if k == "D" else JepaWorld()
+    modules = torch.nn.ModuleList(
+        [w.predictor, w.proprio_encoder] + ([w.action_encoder] if k == "D" else [])
+    )
+    assert all(not p.requires_grad for p in modules.parameters())
+    return w, modules
+
+
+def jreference(w, z, p, a, g, pg):
+    pred = REPO / "app/vjepa_wm/video_wm.py"
+    unfold = REPO / "app/vjepa_wm/modelcustom/simu_env_planning/vit_enc_preds.py"
+    obj = REPO / "evals/simu_env_planning/planning/planning/objectives.py"
+    model = SimpleNamespace(
+        action_dim=20,
+        proprio_dim=4,
+        action_encoder_inpred=True,
+        proprio_encoder_inpred=False,
+        action_conditioning="token",
+        proprio_encoding="feature",
+        grid_size=16,
+        pred_type="AdaLN",
+        normalize_reps=False,
+        predictor=w.predictor,
+        proprio_encoder=w.proprio_encoder,
+    )
+    for name in ("encode_act", "encode_proprio", "forward_pred"):
+        setattr(model, name, method(pred, "VideoWM", name).__get__(model))
+    wrapper = SimpleNamespace(
+        model=model, ctxt_window=2, proprio_mode="predict_proprio"
+    )
+    init = TD(visual=z.reshape(-1, 1, 1, 16, 16, 384), proprio=p[:, None])
+    target = TD(visual=g.reshape(-1, 1, 1, 16, 16, 384), proprio=pg[:, None])
+    y = method(unfold, "EncPredWM", "unroll")(wrapper, init, a.transpose(0, 1))
+    cost = method(obj, "ReprTargetDistMPCObjective", "__call__")(
+        SimpleNamespace(target_enc=target, sum_all_diffs=False, alpha=0.1),
+        y,
+        a.transpose(0, 1),
+    )
+    return (
+        y["visual"][-1].reshape(-1, 256, 384),
+        y["proprio"][-1],
+        cost,
+        {
+            str(f.relative_to(REPO)): sha(f)
+            for f in (
+                pred,
+                unfold,
+                obj,
+                REPO / "app/plan_common/models/AdaLN_vit.py",
+                REPO / "src/models/utils/modules.py",
+            )
+        },
+    )
+
+
+@torch.inference_mode()
+def check(k):
+    start = monotonic()
+    w, net = backend(k)
+    prior = digest(net)
+    sources = {}
+    summary = {}
+    assert sha(DST / "samples.npz") == read(DST / "samples.json")["file"]
+    a = tensor(np.load(DST / "samples.npz")["a"][0])
+    for task in TASKS:
+        table = restored(k, task)
+        hand = np.load(DST / f"{task}_input.npz")["hand"][0]
+        pr = w.prop(hand)
+        for route in ("raw", "MM"):
+            z, g = table[route][0].split(1)
+            p, pg = pr.split(1)
+            ref = reference if k == "D" else jreference
+            v0, r0, c0, files = ref(w, z, p, a[:8], g, pg)
+            sources.update(files)
+            v1, r1 = w.predict(z, p, a[:8])
+            c1 = w.cost(z, p, a[:8], g, pg)
+            error = [
+                (x - y).abs().max().item()
+                for x, y in zip([v0, r0, c0], [v1, r1, c1], strict=True)
+            ]
+            assert max(error) < 1.0e-4, error
+            # Compare the identical population in single and mixed precision.
+            full = torch.cat([w.cost(z, p, b, g, pg) for b in a.split(50)])
+            fast = torch.cat(
+                [
+                    w.cost(z, p, b, g, pg, True)
+                    for b in a.split(300 if k == "D" else 100)
+                ]
+            )
+            corr = torch.corrcoef(torch.stack([full, fast]))[0, 1].item()
+            overlap = len(
+                set(full.argsort()[:10].tolist()) & set(fast.argsort()[:10].tolist())
+            )
+            entry = {
+                "error": error,
+                "amp_corr": corr,
+                "shared_elites": overlap,
+                "amp_max": (fast - full).abs().max().item(),
+            }
+            summary[task + "_" + route] = entry
+            print(task, route, entry, round(monotonic() - start, 1))
+            assert torch.isfinite(fast).all() and corr > 0.995
+    assert prior == digest(net)
+    write_json(
+        DST / f"check_{k}.json",
+        {
+            "code": sha(__file__),
+            "compat": sha(D / "mw_frozen_model.py"),
+            "score_file": sha(DST / "features.json"),
+            "sample_file": sha(DST / "samples.json"),
+            "weights": prior,
+            "file": sha(CHECKPOINT if k == "D" else JFILE),
+            "sources": sources,
+            "report": summary,
+            "seconds": monotonic() - start,
+            "peak_mb": torch.cuda.max_memory_allocated() // 2**20,
+        },
+    )
+
+
+if __name__ == "__main__":
+    check(sys.argv[1])

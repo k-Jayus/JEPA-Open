@@ -1,0 +1,103 @@
+"""Frozen, per-front feature generation. No readout or task score is used here."""
+import sys
+import json
+import numpy as np
+import torch
+
+from .frozen_interface_check import digest
+from .mw_obs_analysis import SIDE, side_hash
+from .mw_obs_select import TASKS, R, O, read, read_assets
+from .mw_reach_encode import restore
+from .mw_reach_front import build, encode
+from .run import D, sha
+
+P = D/'audit/calibrated_transfer'
+FOLLOW = SIDE.parent/'transfer_followup'
+
+
+def panels(stage, info):
+    if stage == 'cal':
+        for t in TASKS:
+            src = SIDE/f'ref_{t}.npz'
+            side_hash(src.with_suffix('.json').name)
+            info[t]=sha(src)
+            assert info[t] == read(src.with_suffix('.json'))['sha']
+            yield t, np.load(src)['rgb']
+    else:
+        assert stage == 'test'
+        info['heads'] = sha(P/'heads.npz')
+        assert info['heads']==read(P/'heads.json')['file']==read(P/'new.json')['heads']
+        panels = read_assets('behavior_rgb')
+        for t in TASKS:
+            a = FOLLOW/f'probe_{t}.npz'
+            b = P/f'new_{t}.npz'
+            assert sha(a)==read(FOLLOW/'layout.json')[t]['file']
+            assert sha(b)==read(P/'new.json')[t]['file']
+            info[t] = dict(side=sha(a), new=sha(b), action=sha(O/'behavior_rgb.npz'))
+            yield 'new_'+t, np.load(b)['rgb']
+            yield 'side_'+t, np.load(a)['rgb']
+            yield 'action_'+t, panels[t]
+
+
+@torch.inference_mode()
+def run(stage):
+    assert stage in ('cal','test')
+    torch.set_num_threads(1)
+    front = read(R/'front.json')
+    assert front['code'] == sha(D/'mw_reach_front.py')
+    info=dict(script=sha(__file__), stage=stage, design=sha(P/'PLAN.md'),
+              front=sha(R/'front.json'), originals={}, checks={})
+    data=dict(panels(stage,info))
+    prev=read_assets('encode')
+    old=read_assets('behavior_frames') if stage=='test' else {}
+    out={}
+    for k in 'MDV':
+        net=build(k)
+        assert digest(net) == front[k]['net'] and not net.training
+        assert not any(p.requires_grad for p in net.parameters())
+        assert sha(R/f'front_{k}.npz')==front[k]['file']
+        mu,w=restore(k,('mu','w'))
+        info['originals'][k]=[front[k]['net'],front[k]['file']]
+        def compute(rgb):
+            x=rgb.reshape(-1,224,224,3)
+            assert len(x)%16==0 and x.dtype==np.uint8
+            feats=torch.cat([encode(k,net,b) for b in np.split(x,len(x)//16)])
+            h=((feats-mu)@w).cpu().numpy().reshape(*rgb.shape[:-3],1024)
+            assert np.isfinite(h).all()
+            return h
+        def check(name,x,y):
+            assert x.shape==y.shape
+            delta=float(abs(x-y).max())
+            assert delta<1.e-4,(k,name,delta)
+            info['checks'][k+'_'+name]=delta
+        rgb=np.load(O/'reach_frames.npz')['rgb'][:4]
+        check('prior',compute(rgb),prev[k+'_reach'][:4])
+        for name,rgb in data.items():
+            h=compute(rgb)
+            if stage=='cal' and k in 'MD':
+                path=f'coef_{k}_ref_{name}.npz'
+                side_hash(path)
+                other=np.load(SIDE/path)['h']
+                check(name,h,other)
+                h=other  # Exact original calibration rows for the two previously fitted fronts.
+            if stage=='test' and name.startswith('side_') and k in 'MV':
+                a=FOLLOW/f'probe_h_{k}.npz'
+                assert sha(a)==read(a.with_suffix('.json'))['file']
+                check(name,h,np.load(a)['1024'][TASKS.index(name[5:])])
+            if stage=='test' and name.startswith('action_') and k in 'MD':
+                other=old[k+'_'+name[7:]][:,:,2:]
+                check(name,h,other)
+                h=other
+            out[k+'_'+name]=h
+            print(k,name,h.shape,flush=True)
+        assert digest(net)==front[k]['net']
+        del net,w,mu
+        torch.cuda.empty_cache()
+    path=P/f'h_{stage}.npz'
+    np.savez_compressed(path,**out)
+    info['file']=sha(path)
+    path.with_suffix('.json').write_text(json.dumps(info,indent=2)+'\n')
+    print(info['checks'])
+
+if __name__=='__main__':
+    run(sys.argv[1])

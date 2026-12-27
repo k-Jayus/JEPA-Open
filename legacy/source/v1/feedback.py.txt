@@ -1,0 +1,77 @@
+"""T32–35. All 51 controllers act from an independently reset world. No terminal label access."""
+from backend import *
+checked(T16/'code/pilot_feedback.py')
+from pilot_feedback import Controller,registry as bindings,dispatch,launch_env,candidates,physical
+from collections import Counter
+
+hasharray=common.array_sha
+
+def verify_bindings():
+    plan=read_csv(checked(T16/'lock/decisions.csv'))[17:];rows=bindings();result={}
+    for r in plan:
+        key=r['id'];spec=dispatch(r);assert rows[key]==spec and (spec[0],spec[1],spec[3])==(r['obs_map'],r['goal_map'],r['head'])
+        assert spec[4]==int(r['task_column']) and str(spec[5])==r['action_term']
+        result[key]=spec
+    require(len(result)==51 and len(set(result.values()))==51,'51 independent policies expected')
+    return result
+
+def stamp():t.cuda.synchronize();return time.monotonic()
+
+def single(ctrl,rows,d,seed):
+    rgb0,pr0,rgbg=d['rgb0'],d['prop0'],d['rgbg'];pg=normalize(d['propg']);start=stamp()
+    banks=[d['action'][j,:,:5*(5-j)] for j in range(5)]
+    for j,arm in enumerate(banks):
+        np.testing.assert_array_equal(arm,candidates(seed,j)[:,:5*(5-j)]);assert len(np.unique(arm,axis=0))==64
+    bank_hash=[hasharray(b) for b in banks];targets={key:ctrl.encode(rgbg,key) for key in sorted({r[1] for r in rows.values()})}
+    setup_s=stamp()-start;memo={};entries={};calls=Counter();future=Counter(v[0] for v in rows.values())
+    record={k:[] for k in ['choice','trace','scores','separate','indices','chosen','chosen_physical','latency','reset_s','end_hash']}
+    output={k:[] for k in ['terminal','prediction_hash','bank_used']};steps=np.zeros(5,dtype=int)
+    for key,(obs,tgt,stale,head,task,term) in rows.items():
+        t0=stamp();env=launch_env(seed,rgb0,pr0);record['reset_s'].append(stamp()-t0);future[obs]-=1
+        current,pr=rgb0,pr0;path=[];traces=[];scores=[];parts=[];ids=[];issued=[];real=[];times=[]
+        try:
+            for j,arm in enumerate(banks):
+                view=rgb0 if stale else current;trace=(hasharray(current),hasharray(view),hasharray(pr))
+                signature=(tuple(path),obs,trace[1],trace[2],bank_hash[j]);tic=stamp()
+                if signature in memo:
+                    ix,result=memo[signature];result=tuple(gpu(v) for v in result);calls['reuse']+=1
+                else:
+                    require(signature not in entries,'Expired policy cache');ix=len(entries);entries[signature]=ix
+                    result=ctrl.terminal(view,obs,pr,arm);steps[j]+=1;calls['new']+=1
+                    y,p,r=result;res=(y.flatten(-2)-ctrl.net.mu-r@ctrl.net.U.T).square().sum(-1)
+                    terminal=cpu(t.cat((r,res[:,None],p),-1));output['terminal'].append(terminal)
+                    output['prediction_hash'].append(hasharray(cpu(y)));output['bank_used'].append(bank_hash[j])
+                    if future[obs]>0:memo[signature]=(ix,tuple(cpu(x) for x in result))
+                after=stamp();score=ctrl.score(result,targets[tgt],pg,head,task,term)
+                if head=='pub':
+                    a=(result[0]-targets[tgt][0]).square().mean((-2,-1));b=(result[1]-ctrl.net.wm.encode_proprio(pg.expand(64,-1)[:,None])[:,0]).square().mean(-1)
+                elif term:
+                    a=ctrl.score(result,targets[tgt],pg,head,task,False);b=score-a
+                else:a=score;b=t.zeros_like(a)
+                check(a+b,score);require(score.shape==(64,) and t.isfinite(score).all(),'Bad feedback score')
+                choice=int(score.argmin());path.append(choice);traces.append(trace);scores.append(cpu(score.double()));parts.append(cpu(t.stack((a,b),-1).double()));ids.append(ix)
+                action=arm[choice,:5];issued.append(action);real.append(physical(action));end=stamp()
+                fresh,_,_,_=env.step_multiple(real[-1].copy());current=fresh['visual'][-1];pr=fresh['proprio'][-1]
+                times.append([after-tic,end-after,time.monotonic()-end])
+        finally:env.close()
+        for k,x in dict(choice=path,trace=traces,scores=scores,separate=parts,indices=ids,chosen=np.concatenate(issued),
+                       chosen_physical=np.concatenate(real),latency=times,end_hash=hasharray(current)).items():record[k].append(x)
+        if not future[obs]:memo={s:v for s,v in memo.items() if s[1]!=obs}
+    values={k:np.stack(r) for k,r in {**record,**output}.items()};cost=values['scores']
+    np.testing.assert_array_equal(cost.argmin(-1),values['choice']);np.testing.assert_array_equal(cost[:2,0],cost[10:12,0]);assert calls.total()==255
+    for j,role in enumerate(rows.values()):
+        triple=values['trace'][j];np.testing.assert_array_equal(triple[:,1],np.repeat(triple[0,0],5) if role[2] else triple[:,0])
+    for v in ('terminal','chosen','chosen_physical','latency'):require(np.isfinite(values[v]).all(),'nonfinite '+v)
+    values.update(roles=np.array(list(rows)),bank=np.array(bank_hash),targets=np.array([hasharray(cpu(targets[r[1]][0])) for r in rows.values()]))
+    stats=manifest_stats(rollouts=int(steps.sum()*64),model_steps=int(steps@np.arange(5,0,-1)*64),cache_hits=calls['reuse'],policies=51,
+        setup_s=setup_s,world_s=float(values['latency'][...,2].sum()+values['reset_s'].sum()),inference_s=float(values['latency'][...,:2].sum()),batch=bs)
+    return values,stats
+
+def compute(data,ii):
+    assert len(ii)==1;d={k:x[0] for k,x in data.items()};require(set(d)=={'action','rgb0','prop0','rgbg','propg'},'Feedback leakage')
+    a,s=single(ctrl,rows,d,keys('L')[ii[0]].seed);return {k:v[None] for k,v in a.items()},s
+
+if __name__=='__main__':
+    k,name,b=sys.argv[1:];assert k=='L' and b=='1';verify('O50_eval');setup();rows=verify_bindings();ctrl=Controller()
+    for mod,s in ctrl.net.verify().items():require(s==config['model']['frozen_modules'][mod],'Backend changed')
+    process('L',name,1,compute);ctrl.net.verify()

@@ -1,0 +1,105 @@
+"""T22 after Qgeometry and V21 predictions. Pure changes of metric leave all forecasts fixed."""
+from batches import *
+from variants import *
+from measure import *
+from collections import defaultdict
+import numpy as np
+ar,ir,_=analysis()
+
+REFERENCE_ROLES=['DD','MM','VV','VM','MV']
+
+def metric_scores(d,ok,rows):
+    # d contains the 256 registered layouts in strict case order.
+    geom={r['metric']:float(r['multiplier']) for r in read_csv(checked(T16/'fit/scales.csv')) if r['usable']=='True'}
+    gs={k:load(checked(T16/f'fit/reference/full_{k}.npz'))['gram'] for k in 'DMV'}
+    with np.load(checked(common.B/'basis.npz')) as f:inv=f['L']/f['eigen'][:,None]/float(f['c'])**.5
+    pieces=[];saved={};assert len(ok)==256
+    for key in REFERENCE_ROLES:
+        o,g=key;full=d['full_'+key];pc=d['p_'+o][:,:,None,:];r=d['r_'+o].astype(float);v=d['g_'+g].astype(float)
+        err=((r[:,:,None]-v[:,None,:,None])/1.).reshape(-1,1023)@inv
+        dist={'full':full,'source':np.sum((err@gs['D'])*err,axis=1).reshape(full.shape),
+            'coeff':np.sum(err**2,axis=1).reshape(full.shape),'local':np.sum((err@gs[g])*err,axis=1).reshape(full.shape)}
+        for with_prop in (False,True):
+            pub=full+pc if with_prop else full;ref=pub.argmin(-1);ref_rank=pub.argsort(kind='stable')
+            # Fixed quartiles within each input route and source scoring rule. Do not split tied margins.
+            gap=np.sort(pub,axis=-1);gap=gap[...,1]-gap[...,0];edges=np.quantile(gap,[.25,.5,.75],method='linear');binid=np.searchsorted(edges,gap,side='left')
+            saved[key+'_'+str(int(with_prop))+'_bin']=binid
+            for metric,x in dist.items():
+                multiplier=geom[g if metric=='local' else metric] if with_prop else 1.
+                cost=x*multiplier+pc if with_prop else x;require(np.isfinite(cost).all(),'distance divergence')
+                if with_prop and metric=='full':np.testing.assert_array_equal(cost,d[key])
+                flipped=cost.argmin(-1)!=ref;rerank=(cost.argsort(kind='stable')!=ref_rank).any(-1);ties=(cost==cost.min(-1,keepdims=True)).sum(-1)>1
+                hit=ar._hits(cost,ok);mode='with_prop' if with_prop else 'visual';name=f'{key}_{mode}_{metric}';saved[name]=cost
+                rows.append(result('Q256','metric',key,metric+'_'+mode,len(ok),hit=hit,flip=flipped,order=rerank,ties=ties,multiplier=multiplier))
+                for q in range(4):
+                    mask=binid==q;pieces.append(dict(role=key,mode=mode,metric=metric,quartile=q+1,n=mask.sum(),lo=edges[q-1] if q else '',hi=edges[q] if q<3 else '',
+                        ties=ties[mask].sum(),changed=flipped[mask].sum(),rate=flipped[mask].mean() if mask.any() else '',hits=hit[mask].sum()))
+    table('choice/margins.csv',pieces);save('choice/distances.npz',**saved)
+
+def result(dataset,section,role,variant,n,hit=None,flip=None,order=None,ties=None,multiplier='',**extra):
+    r=dict(dataset=dataset,section=section,role=role,variant=variant,n=n,hits=hit.sum() if hit is not None else '',choices=hit.size if hit is not None else '',
+           best_changes=flip.sum() if flip is not None else '',order_changes=order.sum() if order is not None else '',ties=ties.sum() if ties is not None else '',multiplier=multiplier)
+    fields='input_relative goal_relative input_mse goal_mse pred_mse pred_change mse_actual max_cost_change pairs rank rep'.split()
+    assert set(extra)<=set(fields)
+    return dict(**r,**{k:extra.get(k,'') for k in fields})
+
+def split(key):
+    a=key.split('_',1);role=a[0];tag='full' if len(a)==1 else a[1]
+    def local(e):
+        if tag in ('full','orthogonal') or tag.startswith('common'):return e
+        if tag.startswith(('wrong','local')) and e not in tag[-2:]:return e
+        return e+'_'+tag
+    return role,tag,tuple(local(e) for e in Q[role])
+
+def group(tag):
+    if tag.startswith('r') and tag[1:2].isdigit():return 'budget'
+    if tag.startswith(('local','orthogonal')):return 'transform'
+    return 'correspondence'
+
+def metadata(tag,e,refrows):
+    name=tag if group(tag)=='budget' else 'full'
+    if e in ('raw','mean'):return {}
+    info=refrows[(name,e)];return dict(pairs=info['pairs'],rank=info['rank'],rep=tag[-1] if tag.startswith(('wrong','common')) else info['rep'])
+
+def main():
+    with jobrun('T22',2048,'参考对应与评价距离') as progress:
+        verify('T21');verify('Qgeometry');verify('V21_eval')
+        rows=[];v=load('physical/V21.npz');names=v['names'].tolist();refrows={(r['reference'],r['front']):r for r in read_csv(checked(T16/'fit/reference.csv'))}
+        for j,k in enumerate(v['geometry'].tolist()):
+            e=k.split('_',1)[0];name=k.split('_',1)[1] if '_' in k else 'full';i=names.index(k)
+            for variant in [name]+([f'common_{i}' for i in range(5)]+['orthogonal'] if name=='full' and e in 'MV' else []):
+                rows.append(result('V21',group(variant),e,variant,21,input_relative=np.sqrt(v['input_change'][:,j].sum()/v['input_scale'][:,j].sum()),
+                    input_mse=v['input_mse'][:,j].mean(),pred_mse=v['native_mse'][:,i,1].mean(),mse_actual=v['mse'][:,i,1].mean(),**metadata(variant,e,refrows)))
+        prefix=cases('Q2048','planned','Q256');require(tuple(prefix)==keys('Q')[:256],'prefix enrollment')
+        items=defaultdict(list);scores=defaultdict(list);arrays=defaultdict(list);cols=defaultdict(list);indexes=[]
+        for d in shards('Qgeometry'):
+            ii=d['index'];indexes.extend(ii);small=ii[0]<len(prefix)
+            np.testing.assert_array_equal(d['cmd_hash'],[records('Q')[i]['model_action'] for i in ii]);np.testing.assert_array_equal(d['winner'],d['cost'].argmin(-1))
+            for field in ('roles','version'):require((d[field]==d[field][0]).all(),'inconsistent geometry identifiers')
+            for j,k in enumerate(d['version'][0]):
+                for a in ('input_mse','input_change','input_scale'):items[k+'__'+a].append(d[a][...,j])
+                items[k+'__pred_mse'].append(d['pred_mse'][:,j]);items[k+'__hash'].append(d['pred_sha'][:,j])
+            for j,k in enumerate(d['roles'][0]):scores[k].append(d['cost'][:,j])
+            if small:
+                for k in d:
+                    if k.startswith(('full_','r_','g_','p_')):arrays[k].append(d[k])
+        np.testing.assert_array_equal(indexes,np.arange(2048));cost={k:np.concatenate(v) for k,v in scores.items()};arrays={k:np.concatenate(v) for k,v in arrays.items()}
+        stat={k:np.concatenate(v) for k,v in items.items()};arrays.update({k:cost[k][:256] for k in REFERENCE_ROLES})
+        truth=load('choice/physics.npz')['ok'];deployed=load('choice/deployed.npz');repeats=[];audit={}
+        for name in ['raw',*REFERENCE_ROLES,'mean']:
+            a=cost[name];b=deployed['cost'][:,list(Q).index(name)];rel=np.linalg.norm((a.astype(float)-b).ravel())/max(1,np.linalg.norm(b.ravel()));require(rel<=1e-4,'Source deployment mismatch')
+            repeats.append(dict(role=name,relative=rel,maximum=np.max(abs(a-b)),choices=(a.argmin(-1)!=b.argmin(-1)).sum(),order=(a.argsort(kind='stable')!=b.argsort(kind='stable')).any(-1).sum()))
+        for key,x in cost.items():
+            role,tag,(o,g)=split(key);count=len(x);base=cost[role][:count];delta=x-base
+            if tag.startswith(('common','orthogonal')):np.testing.assert_array_equal(x,base)
+            for n in ([count,256] if tag=='full' else [count]):
+                short=x[:n];sel=short.argmin(-1);initial=base[:n].argmin(-1);hits=ar._hits(short,truth[:n]);flips=sel!=initial
+                inp=lambda e,k,s:stat[e+'__'+k][:n,s].mean();rel=lambda e,s:np.sqrt(inp(e,'input_change',s)/inp(e,'input_scale',s))
+                forecast=stat[o+'__pred_mse'][:n];audit[key+'__'+str(n)]=np.column_stack((hits.sum((1,2)),flips.sum((1,2)),forecast[...,0].mean((1,2)),forecast[...,1].mean((1,2))))
+                rows.append(result('Q'+str(n),group(tag),role,tag,n,hit=hits,flip=flips,order=(short.argsort(kind='stable')!=base[:n].argsort(kind='stable')).any(-1),
+                     ties=(short==short.min(-1,keepdims=True)).sum(-1)>1,input_relative=rel(o,0),goal_relative=rel(g,1),input_mse=inp(o,'input_mse',0),goal_mse=inp(g,'input_mse',1),
+                     pred_mse=forecast[...,0].mean(),pred_change=forecast[...,1].mean(),max_cost_change=abs(delta[:n]).max(),**metadata(tag,o.split('_')[0],refrows)))
+        metric_scores(arrays,truth[:256],rows);dst=out_task('T22');table(dst,rows);table('choice/replayed.csv',repeats);save('choice/geometry_rows.npz',**audit)
+        seal('T22',[dst,'choice/replayed.csv','choice/geometry_rows.npz','choice/distances.npz','choice/margins.csv','checks/Qgeometry.json','checks/V21_eval.json'],dict(full=2048,prefix=256,videos=21))
+        progress(2048,'共同换号、正交逆变换、错序与五套参考前缀，末端度量单列','已核验',dst)
+if __name__=='__main__':main()

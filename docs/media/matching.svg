@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="406" viewBox="0 0 1080 406" font-family="DejaVu Sans, Arial, sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<title>Perception and readout matching in the independent position experiment</title>
+<desc>Refining perception raises position error with the original readout and lowers it with the recalibrated readout. Only the interaction and conditional gain exclude zero among the three contrasts shown.</desc>
+<text x="25" y="40" font-size="26" font-weight="700" fill="#132c48" text-anchor="start">Mean position error (px)</text>
+<path d="M187 342.0L404 342.0" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="68" y="349.0" font-size="18" font-weight="400" fill="#4a6278" text-anchor="end">12.5</text>
+<path d="M187 284.0L404 284.0" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="68" y="291.0" font-size="18" font-weight="400" fill="#4a6278" text-anchor="end">13.0</text>
+<path d="M187 226.0L404 226.0" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="68" y="233.0" font-size="18" font-weight="400" fill="#4a6278" text-anchor="end">13.5</text>
+<path d="M187 168.0L404 168.0" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="68" y="175.0" font-size="18" font-weight="400" fill="#4a6278" text-anchor="end">14.0</text>
+<path d="M187 110.0L404 110.0" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="68" y="117.0" font-size="18" font-weight="400" fill="#4a6278" text-anchor="end">14.5</text>
+<circle cx="35" cy="69" r="9" fill="#2857bc" stroke="white" stroke-width="2"/>
+<text x="54" y="76" font-size="20" font-weight="400" fill="#2857bc" text-anchor="start">Initial perception</text>
+<path d="M187 288.7702248113181L404 129.77693024013968" fill="none" stroke="#2857bc" stroke-linecap="round" stroke-width="4.5"/>
+<circle cx="187" cy="288.7702248113181" r="9" fill="#2857bc" stroke="white" stroke-width="2"/>
+<circle cx="404" cy="129.77693024013968" r="9" fill="#2857bc" stroke="white" stroke-width="2"/>
+<text x="169" y="295.7702248113181" font-size="20" font-weight="700" fill="#2857bc" text-anchor="end">C 12.96</text>
+<text x="422" y="136.77693024013968" font-size="20" font-weight="700" fill="#2857bc" text-anchor="start">X 14.33</text>
+<rect x="276" y="61" width="16" height="16" fill="#087773" stroke="white" stroke-width="2"/>
+<text x="303" y="76" font-size="20" font-weight="400" fill="#087773" text-anchor="start">Refined perception</text>
+<path d="M187 179.98728296677498L404 258.04736281413665" fill="none" stroke="#087773" stroke-linecap="round" stroke-width="4.5"/>
+<rect x="179" y="171.98728296677498" width="16" height="16" fill="#087773" stroke="white" stroke-width="2"/>
+<rect x="396" y="250.04736281413665" width="16" height="16" fill="#087773" stroke="white" stroke-width="2"/>
+<text x="169" y="186.98728296677498" font-size="20" font-weight="700" fill="#087773" text-anchor="end">F 13.90</text>
+<text x="422" y="265.04736281413665" font-size="20" font-weight="700" fill="#087773" text-anchor="start">Y 13.22</text>
+<text x="187" y="383" font-size="21" font-weight="700" fill="#132c48" text-anchor="middle">Original R₀</text>
+<text x="404" y="383" font-size="21" font-weight="700" fill="#132c48" text-anchor="middle">Recalibrated R₊</text>
+<path d="M550 24L550 389" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+<text x="582" y="40" font-size="26" font-weight="700" fill="#132c48" text-anchor="start">Paired gains (px)</text>
+<text x="582" y="76" font-size="20" font-weight="400" fill="#4a6278" text-anchor="start">Adjusted intervals across five tests</text>
+<text x="632" y="383" font-size="19" font-weight="400" fill="#4a6278" text-anchor="middle">−1</text>
+<text x="724" y="383" font-size="19" font-weight="400" fill="#4a6278" text-anchor="middle">0</text>
+<text x="816" y="383" font-size="19" font-weight="400" fill="#4a6278" text-anchor="middle">1</text>
+<text x="908" y="383" font-size="19" font-weight="400" fill="#4a6278" text-anchor="middle">2</text>
+<text x="1000" y="383" font-size="19" font-weight="400" fill="#4a6278" text-anchor="middle">3</text>
+<text x="582" y="126" font-size="21" font-weight="400" fill="#132c48" text-anchor="start">Matching interaction</text>
+<text x="1048" y="126" font-size="22" font-weight="700" fill="#087773" text-anchor="end">+2.044</text>
+<path d="M584 155L1046 155" fill="none" stroke="#edf2f6" stroke-linecap="round" stroke-width="2"/>
+<path d="M724 138L724 172" fill="none" stroke="#8397a9" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M807.6649421011454 155L1016.3507552524018 155" fill="none" stroke="#087773" stroke-linecap="round" stroke-width="5"/>
+<circle cx="912.0078486767735" cy="155" r="9" fill="#087773" stroke="white" stroke-width="2"/>
+<text x="582" y="209" font-size="21" font-weight="400" fill="#132c48" text-anchor="start">Refinement at R₊ (X − Y)</text>
+<text x="1048" y="209" font-size="22" font-weight="700" fill="#087773" text-anchor="end">+1.106</text>
+<path d="M584 238L1046 238" fill="none" stroke="#edf2f6" stroke-linecap="round" stroke-width="2"/>
+<path d="M724 221L724 255" fill="none" stroke="#8397a9" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M750.9019208053041 238L900.5615239672416 238" fill="none" stroke="#087773" stroke-linecap="round" stroke-width="5"/>
+<circle cx="825.7317223862728" cy="238" r="9" fill="#087773" stroke="white" stroke-width="2"/>
+<text x="582" y="292" font-size="21" font-weight="400" fill="#132c48" text-anchor="start">New pair (C − Y)</text>
+<text x="1048" y="292" font-size="22" font-weight="700" fill="#4a6278" text-anchor="end">−0.265</text>
+<path d="M584 321L1046 321" fill="none" stroke="#edf2f6" stroke-linecap="round" stroke-width="2"/>
+<path d="M724 304L724 338" fill="none" stroke="#8397a9" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M628.6707044806865 321L770.5964799375744 321" fill="none" stroke="#4a6278" stroke-linecap="round" stroke-width="5"/>
+<circle cx="699.6335922091304" cy="321" r="9" fill="#4a6278" stroke="white" stroke-width="2"/>
+<path d="M584 351L1046 351" fill="none" stroke="#dae5ef" stroke-linecap="round" stroke-width="2"/>
+</svg>

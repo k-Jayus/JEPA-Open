@@ -1,0 +1,46 @@
+"""Positive values denote a reduction in error in the indicated direction."""
+import numpy as np
+
+ORDER=['C','F','X','Y']
+CONTRASTS={'C-Y':[1,0,0,-1], 'I':[-1,1,1,-1], 'F-Y':[0,1,0,-1], 'X-Y':[0,0,1,-1], 'X-C':[-1,0,1,0], 'C-F':[1,-1,0,0]}
+PRIMARY=list(CONTRASTS)[:5]
+DESIGN=dict(unit='paired start',endpoint='H position policy, terminal block origin Euclidean distance in px after 5x5 actions',columns=ORDER,coefficients=CONTRASTS,primary_confirm=PRIMARY,seed_boot=95199001,draws=20000,alpha=.05,advance='C-Y > 0 and F-Y > 0, or F-Y > 0 and lower percentile 95% CI for I > 0',power=.9,minimum=512,maximum=3072,multiple=128,targets={'C-Y':1.25,'I':2.0})
+
+
+def evaluate(matrix):
+    x=np.asarray(matrix,dtype=np.float64);assert x.ndim==2 and x.shape[1]==4 and len(x)>1 and np.isfinite(x).all()
+    return x@np.array(list(CONTRASTS.values())).T
+
+
+def bootstrap(x):
+    g=np.random.Generator(np.random.PCG64(DESIGN['seed_boot']))
+    out=[];n=len(x)
+    for a in range(0,DESIGN['draws'],100):
+        i=g.integers(0,n,(100,n));out.append(x[i].mean(1))
+    return np.quantile(np.concatenate(out),[.025,.975],axis=0)
+
+
+def gate(x):
+    d=evaluate(x);lower,upper=bootstrap(d);v=d.mean(0)
+    assert len(x)==256
+    joint=bool(v[0]>0 and v[2]>0);interaction=bool(v[2]>0 and lower[1]>0)
+    return dict(advance=joint or interaction,lower_than_both=joint,interaction_rule=interaction,contrasts={k:dict(estimate=v[i],low=lower[i],high=upper[i],sd=d[:,i].std(ddof=1)) for i,k in enumerate(CONTRASTS)})
+
+
+def sample_size(result):
+    from scipy.stats import t, nct
+    def power(n,sd,delta):
+        critical=t.ppf(.995,n-1);nc=np.sqrt(n)*delta/sd
+        return nct.sf(critical,n-1,nc)+nct.cdf(-critical,n-1,nc)
+    required={};std={k:result['contrasts'][k]['sd'] for k in DESIGN['targets']}
+    for k,effect in DESIGN['targets'].items():
+        assert 0<std[k]<np.inf
+        left,right=2,128
+        while power(right,std[k],effect)<.9:right*=2
+        while right-left>1:
+            mid=(left+right)//2
+            if power(mid,std[k],effect)>=.90:right=mid
+            else:left=mid
+        required[k]=int(right)
+    natural=max(512,128*((max(required.values())+127)//128));n=min(natural,3072)
+    return dict(size=n,capped=natural>n,unrounded=required,paired_sd=std,power={k:power(n,std[k],e) for k,e in DESIGN['targets'].items()})

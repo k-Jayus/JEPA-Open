@@ -1,0 +1,15 @@
+"""Reuse the exact response optimizer, draw order, seed and initialization, changing only the input sequence."""
+import response as R
+from response import *
+
+def real3(split,n,e,image=False):
+    z=feats(split,n,e,image=image)
+    if split=='cal':
+        w=join([Path(f'features/rgb3/{i:05d}.npz') for i in range(0,n,32)],'index',e)[e]
+        z['roll'][:,:,[0,2,4]]=w
+    return z
+if __name__=='__main__':
+    R.feats=real3
+    for enc,ep,seed in [('DM',40,102),('D',32,101)]:
+        result=train(8192,enc,'real3',steps=ep,seed=seed,report=False)
+        t.save(result['state'],f'scratch/{enc}_real3.pt')

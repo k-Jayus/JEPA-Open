@@ -1,0 +1,46 @@
+"""Technical time and hardware summaries, excluding all pilot performance outcomes."""
+from log21 import *
+from collections import defaultdict
+from lock21 import allocation
+
+def budget(s):
+    first,n=allocation(s);base=status(s);J=s[0]=='J';records=rows(base/'decision_index.csv');sealed=get(base/'sealed.json')
+    assert sealed['cases']==n==len(records) and sealed['index']==sha(base/'decision_index.csv')
+    start=get(base/'inputs.json');verified=get(base/'replayed.json');assert verified['replay_errors']==0
+    status_gpu=get(ROOT/'logs'/(s+'-status.json'));assert status_gpu['finished']==status_gpu['planned']==n
+    assert all(dev['exit']==0 for dev in status_gpu['devices'])
+    clock=defaultdict(list);tech={};devices=defaultdict(list);seen=set();groups={};counts=defaultdict(int)
+    for i,r in enumerate(records):
+        assert int(r['index'])==i and int(r['seed'])==first+i;rank=int(r['rank']);devices[rank].append(float(r['seconds']))
+        phase='first_case_per_worker' if rank not in seen else 'subsequent_cases';seen.add(rank)
+        clock[phase].append(float(r['seconds']));clock['scoring_per_start'].append(float(r['seconds']))
+        keys=['forecast_time']+(['score_time'] if J else ['stage_time','policy_time'])
+        x=load(base/'choices'/f'{i:05d}.npz',*keys);clock['unique_forecast'].extend(x['forecast_time'])
+        if J:clock['shared_19_readouts'].append(x['score_time'].item())
+        else:
+            d=x['stage_time'];u=x['policy_time'];assert d.shape==(len(u),5,3)
+            clock['one_policy'].extend(u);clock['one_decision'].extend(d.sum(2).ravel());clock['physics_five_steps'].extend(d[...,2].ravel());clock['normalized_physics_step'].extend((d[...,2]/5.).ravel())
+            clock['reset_and_overhead'].extend(u-d.sum((1,2)));clock['scoring_and_dispatch'].extend(d[...,1].ravel())
+            for j in range(5):clock[f'round_{1+j}'].extend(d[:,j,:].sum(1))
+            for key,cols in (('core',list('ABCDEF')),('published',['P0','P+']),('extra',list('GKR'))):
+                pol=[k for k,tag in enumerate(tags('H',i)) if tag.split('.')[0] in cols]
+                if pol:counts[key]+=len(pol);clock[key+'_total_by_start'].append(float(u[pol].sum()))
+    for a in rows(base/'replay_index.csv'):clock['audit_including_io'].append(float(a['seconds']));clock['audit_simulator'].append(float(a['sim_seconds']))
+    for a in rows(base/'manifest.csv'):clock['generation_including_io'].append(float(a['seconds']))
+    points=[]
+    for label,v in clock.items():
+        a=np.asarray(v);assert np.isfinite(a).all() and min(a)>=0
+        points.append(dict(stream=s,operation=label,count=len(a),median_s=np.median(a),p90_s=np.percentile(a,90),total_s=a.sum()))
+    folder=ROOT/'checks' if len(s)==2 else ROOT/'audit';dest=folder/(s+'-timing.csv');table(dest,points)
+    data=sealed['totals'];assert len(clock['unique_forecast'])==data['banks'] and (J or sum(counts.values())==data['trajectories'])
+    assert data['selected']==(n*19 if J else 5*data['trajectories']);assert data['candidate_paths']==64*data['banks']
+    wall=dict(generation=start['seconds'],inference_session=status_gpu['elapsed'],replay=verified['seconds'])
+    info=dict(**identity(),stream=s,starts=n,timing=sha(dest),stages_wall_seconds=wall,device_set=sorted(seen),workers=len(seen),capacity=[dict(device=r['uuid'],name=records[0]['name'],free_initial_MiB=r['free'],runtime=r['elapsed']) for r in status_gpu['devices']],
+        preheat='No separate discarded warmup. First start of each worker retained and timed separately.',precision=get(ROOT/'checks/interface.json')['gpu']['precision'],batch=32,peak_MiB=sealed['peak_MiB'],
+        physics_measure='5 controls timed together in H. normalized_physics_step is group time / 5. J generation is timed per start, including all 65 paths and I/O.',
+        unique_forecasts=data['candidate_paths'],max_unshared=data['selected']*64,reuse_fraction=1-data['banks']/data['selected'],physical_trajectories=data['trajectories'],H_policy_counts=counts,
+        elapsed_worker_seconds=data['seconds'],nominal_physical_paths_created=(65*n if J else n),replayed_targets=verified['targets'],replayed_policy_paths=verified['executed'],
+        successful_scores_preceded_replay=True,record=sha(base/'sealed.json'),driver=status_gpu['stamp'])
+    dump(folder/(s+'-budget.json'),info);log('budget checked',s,wall,len(points),'timings')
+if __name__=='__main__':
+    for s in sys.argv[1:]:budget(s)

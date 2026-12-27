@@ -1,0 +1,132 @@
+"""Pointwise visual readouts only. Scores and all 64-way actions are committed before decoding any endpoint truth."""
+from study import *
+from fit_v2 import kernel, predict, MODES, ORIG
+from concurrent.futures import ProcessPoolExecutor
+GROUPS=('release','skewed','balanced')
+METHODS=('real','pred','split','joint','shuffled','initial')
+TERMS=('alone','plus','equal','static','one')
+
+def check_state(stage):
+    if stage=='confirm':
+        from seal_v2 import verify
+        verify()
+    assert stage in ('pilot','dev','confirm')
+
+def inputs(stage,source,pictures=False):
+    check_state(stage)
+    src=Path('sets')/stage/'cases.csv'
+    folder=Path('predictions')/(('pictures_' if pictures else '')+stage)
+    files=sorted(folder.glob('*.npz'))
+    cases=rows(src)
+    tag=sha(src)
+    assert len(files)==(len(cases)+3)//4
+    tau=float(np.sqrt(load(DW/'basis/basis.npz','c')['c']))
+    section='images' if pictures else 'input_hash'
+    for f in files:
+        x=read(f.with_suffix('.json'))
+        assert sha(f)==x['file'] and x['dataset']==tag and abs(x['tau']-tau)<1.e-9
+        i=int(f.stem)
+        assert [r[section] for r in cases[i:i+4]]==x['inputs']
+    workers=list(folder.glob('worker*.json'))
+    assert workers
+    for f in workers:
+        r=read(f)
+        assert all(r['frozen'][k]==MODEL['frozen_modules'][k] for k in ('wm','D','M'))
+    if pictures:
+        x=join(files,'index',source+'_image')
+        return x[source+'_image'].astype('f8')/tau
+    z=join(files,'index',source+'_pred',source+'_goal')
+    assert len(z['index'])==len(cases)
+    return np.concatenate((z[source+'_pred'],z[source+'_goal'][:,None]),axis=1).astype('f8')/tau
+
+def function_values(w,group):
+    files=rows(Path('calibration')/group/'fits.csv')
+    assert all(sha(f['file'])==f['sha256'] for f in files)
+    h={r['method']:load(r['file']) for r in files}
+    real=h['real']
+    mats={'real':real['features'],'pred':h['pred']['features'],
+          'start':h['initial']['features'][1024:],'shuffle':h['shuffled']['features'][1024:]}
+    for k,hh in h.items():
+        np.testing.assert_array_equal(hh['features'],np.concatenate([mats[m] for m in MODES[k]]))
+    parts={k:[] for k in h}
+    for i in range(0,len(w),48):
+        piece=w[i:i+48]
+        x=(piece.reshape(-1,1023)-real['mean'])/real['rho']
+        K={k:kernel(x,v) for k,v in mats.items()}
+        for k,hh in h.items():
+            out=hh['label_mean']+sum(K[b]@hh['alpha'][j*1024:(j+1)*1024] for j,b in enumerate(MODES[k]))
+            if i==0:
+                np.testing.assert_allclose(out[:40],predict(hh,piece[0,:40]),atol=1.e-9,rtol=1.e-9)
+            parts[k].append(out.reshape(*piece.shape[:-1],4))
+    values={k:np.concatenate(v) for k,v in parts.items()}
+    np.testing.assert_allclose(values.pop('duplicate'),values['real'],atol=1.e-8,rtol=1.e-9)
+    return values
+
+def dual(x):
+    return np.repeat(x[...,None],2,axis=-1)
+
+def common_inputs(stage,source,w):
+    m=load(V1/'fit/metric/main.npz','C','trace_MC','D','static')
+    norm=np.trace(m['static'].T@m['C']@m['static'])
+    row=[]
+    for i in range(0,len(w),64):
+        a=w[i:i+64]
+        d=(a[:,:64]-a[:,64:]).reshape(-1,1023)
+        ac=np.square(d@m['D']).sum(-1)/float(m['trace_MC'])
+        st=np.square(d@m['static']).sum(-1)/norm
+        row.append(np.stack([ac,st],1).reshape(len(a),64,2))
+    z=np.concatenate(row)
+    return z[:,:,0],z[:,:,1]
+
+def same_sd(x,ref):
+    k=x.std(axis=1,keepdims=True,ddof=1)
+    r=ref.std(axis=1,keepdims=True,ddof=1)
+    return x*np.divide(r,k,out=np.zeros_like(k),where=k>1.e-12)
+
+def scores(values,act,static):
+    values['split']=np.concatenate((values['pred'][:,:64],values['real'][:,64:]),axis=1)
+    task={k:np.square((v[:,:64]-v[:,64:]).reshape(len(v),64,2,2)).sum(-1)/ORIG['scale2'] for k,v in values.items()}
+    # The task-only and task+action scores are pointwise. Variance matching is a full-bank diagnostic.
+    common=dual(act)
+    out={}
+    for k in METHODS:
+        t=task[k]
+        out[k+'_alone']=t
+        out[k+'_plus']=t+common
+        out[k+'_equal']=same_sd(t,task['real'])+common
+        out[k+'_static']=t+dual(same_sd(static,act))
+        out[k+'_one']=t*np.array([1.,ORIG['scale2'][1]])+common
+    out['action']=common
+    out['static_distance']=dual(static)
+    return out
+
+def save_scores(stage,source,group,w,act,static):
+    vals=function_values(w,group)
+    bank=scores(vals,act,static)
+    names=np.array(list(bank))
+    cost=np.stack(list(bank.values()),axis=1)
+    assert cost.shape==(len(w),len(names),64,2)
+    picks=cost.argmin(2)
+    path=Path('scores')/stage/(source+'_'+group+'.npz')
+    save(path,methods=names,cost=cost,choice=picks,**vals)
+    return dict(path=str(path),sha=sha(path),route=source*2,group=group,n=len(w),
+                ties=int(((cost==cost.min(axis=2,keepdims=True)).sum(2)>1).sum()),columns=len(names))
+
+def run_group(item):
+    stage,source,group=item
+    w=inputs(stage,source)
+    a,b=common_inputs(stage,source,w)
+    return save_scores(stage,source,group,w,a,b)
+
+def run(stage):
+    tasks=[(stage,src,grp) for src in 'MD' for grp in GROUPS]
+    dest=Path('scores')/stage/'choices.json'
+    assert not dest.exists()
+    log('选择 '+stage,'启动',0,'仅用公开推演与真实目标。')
+    with ProcessPoolExecutor(max_workers=6) as proc:
+        cols=list(proc.map(run_group,tasks))
+    dump(dest,dict(utc=utc(),groups=cols,source=sha(Path('sets')/stage/'cases.csv')))
+    log('选择 '+stage,'已记录',cols[0]['n'],'六种读出部署，任务独用、原公共项、尺度匹配、静态白化、单位分母。',dest)
+
+if __name__=='__main__':
+    run(sys.argv[1])

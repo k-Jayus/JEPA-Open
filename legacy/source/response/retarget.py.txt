@@ -1,0 +1,68 @@
+"""Change only the goal image. The candidate features and all commands stay fixed."""
+from generate import *
+
+
+def new_goal(i):
+    seed=83920000+i;src,d=init_env(seed);stem=f'{i:06d}.npz'
+    x=src['prop0'].reshape(2,2).astype(float);path=Path('data/confirm/inputs')/stem
+    q=load(path);assert all(np.array_equal(src[k],q[k]) for k in src)
+    u,_=conditional(seed,x,d['response'],8,1)
+    assert not (u==q['action']).all((1,2)).any() and not np.array_equal(u[0],d['goal_cmd'])
+    env=PushTWrapper()
+    try:
+        images,h,c=start_reset(env,seed,d['initial'],d['approach']);assert np.array_equal(h,d['history'])
+        obs,_,_,info=env.step_multiple(physical(u[0]));g=info['state'][-1]
+        assert np.abs(prop(g)-src['propg']).max()<.0003
+        save(Path('data/retarget/inputs')/stem,rgb=obs['visual'][-1]);save(Path('data/retarget/outcomes')/stem,goal=g)
+    finally:env.close()
+    return dict(index=i,seed=seed,inputs=sha(Path('data/retarget/inputs')/stem),outcomes=sha(Path('data/retarget/outcomes')/stem))
+
+
+def encode():
+    from vision import start,projected,cpu,finish
+    net=start('M');y=[];rows_=rows('data/retarget/manifest.csv');assert len(rows_)==512
+    for i in range(0,512,4):
+        paths=[Path(f'data/retarget/inputs/{j:06d}.npz') for j in range(i,i+4)]
+        assert all(sha(p)==rows_[int(p.stem)]['inputs'] for p in paths)
+        y.append(cpu(projected(net,'M',np.stack([load(p)['rgb'] for p in paths]))))
+    save('features/goal2.npz',goal=np.concatenate(y));dump('features/goal2.json',finish(net,file=sha('features/goal2.npz')))
+
+
+def decide():
+    from deploy.backward import Backward
+    from deploy.factor import Separate
+    from pool import feats
+    z=feats('confirm',512,'M','M');a=Backward();b=Separate();old=load('features/goal2.npz')['goal'];scores=[];vectors=[]
+    for i in range(0,512,4):
+        x,g,u,h=[torch.from_numpy(q[i:i+4]) for q in (z['init'],z['goal'],z['roll'],old)]
+        v=b.candidates(x,u);vectors.append(v.numpy())
+        scores.append(np.stack([np.stack([a(x,y,u)['cost'].numpy(),b.select(v,b.target(x,y))['cost'].numpy()],1) for y in (g,h)],1))
+    c=np.concatenate(scores);save('results/retarget.npz',cost=c,choice=c.argmin(3),vectors=np.concatenate(vectors))
+    dump('results/retarget.json',dict(file=sha('results/retarget.npz'),utc=utc(),script=sha('retarget.py'),manifest=sha('data/retarget/manifest.csv')))
+
+
+def assess():
+    r=read('results/retarget.json');assert r['file']==sha('results/retarget.npz') and r['script']==sha('retarget.py') and r['manifest']==sha('data/retarget/manifest.csv')
+    picks=load('results/retarget.npz');j=picks['choice'];assert j.shape==(512,2,2,2)
+    np.testing.assert_array_equal(picks['vectors'],load('results/secondary/pair.npz')['vectors'][:512,:64])
+    errors=[load('results/errors.npz')['errors'][:512]];d=[]
+    for i,row in enumerate(rows('data/retarget/manifest.csv')):
+        path=f'data/retarget/outcomes/{i:06d}.npz';assert sha(path)==row['outcomes']
+        delta=load(f'data/confirm/outcomes/{i:06d}.npz','ends')['ends'].astype(float)-load(path)['goal'].astype(float)
+        d.append(np.stack([np.linalg.norm(delta[:,2:4],axis=-1),degrees(delta[:,4])],-1))
+    errors.append(np.stack(d));out=[]
+    for m,method in enumerate(['DM_roll','pair_DM_roll']):
+        for k,unit in enumerate(['px','deg']):
+            v=j[:,:,m,k];i=np.arange(512)
+            correct=np.stack([errors[l][i,v[:,l],k] for l in (0,1)]).mean(0)
+            swapped=np.stack([errors[l][i,v[:,1-l],k] for l in (0,1)]).mean(0)
+            diff=swapped-correct
+            out.append(dict(method=method,unit=unit,correct=correct.mean(),swapped=swapped.mean(),gain=diff.mean(),paired_se=diff.std(ddof=1)/np.sqrt(512),changed=np.mean(v[:,0]!=v[:,1])))
+    table('results/retarget.csv',out);print(out)
+if __name__=='__main__':
+    if sys.argv[1]=='make':
+        torch.set_num_threads(1);cv2.setNumThreads(1);configs('DW-P')
+        with ProcessPoolExecutor(max_workers=4,mp_context=get_context('fork')) as pool:table('data/retarget/manifest.csv',pool.map(new_goal,range(512)))
+    elif sys.argv[1]=='encode':encode()
+    elif sys.argv[1]=='decide':decide()
+    elif sys.argv[1]=='assess':assess()

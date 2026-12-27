@@ -1,0 +1,65 @@
+"""Replay all 26,112 feedback trajectories. Also run the pre-enrolled 896 open-loop decisions."""
+from batches import *
+from pilot_physics import np,torch,PushTWrapper,physical,norm,cv2,ProcessPoolExecutor,get_context
+from measure import errors
+from collections import Counter
+
+def one(i):
+    key=keys('L')[i];seed=key.seed;record=log[i];path=Path(record['file']);t0=time.monotonic()
+    require(sha(path)==record['sha256'],'Missing policy receipt');out=Path('feedback/replay')/f'{i:04d}.npz';meta=out.with_suffix('.json')
+    if meta.exists():
+        old=read(meta);require(sha(out)==old['sha256'] and old['decisions']==record['sha256'],'Broken feedback checkpoint');return old
+    with np.load(path) as f:
+        require(int(f['index'][0])==i and int(f['seed'][0])==seed and f['input_sha256'][0]==records('L')[i]['input_sha256'],'Wrong feedback origin')
+        data={k:f[k][0] for k in ['bank','roles','choice','scores','indices','trace','chosen','chosen_physical','end_hash','bank_used','targets','separate']}
+    np.testing.assert_array_equal(data['roles'],[r['id'] for r in rows]);np.testing.assert_array_equal(data['choice'],data['scores'].argmin(-1))
+    np.testing.assert_allclose(data['separate'].sum(-1),data['scores'],rtol=1.e-6,atol=1e-6)
+    src=source('L',[i]);truth=source('L',[i],'truth');banks=[src['action'][0,j,:,:5*(5-j)] for j in range(5)];hasharray=common.array_sha
+    np.testing.assert_array_equal(data['bank'],[hasharray(b) for b in banks]);require(not np.any((src['action'][0]==truth['goal_cmd'][0]).all((-1,-2))),'Goal leaked')
+    env=PushTWrapper();trace={};expected={};states=[];contacts=[];opens=[];one_cmd=[];goals={};path_time=[];one_time=[]
+    def execute(u):
+        env.prepare(seed,truth['initial'][0,0].copy());start,_,_,s=env.step_multiple(physical(truth['approach'][0]))
+        np.testing.assert_array_equal(s['state'][-1],truth['history'][0,-1]);np.testing.assert_array_equal(start['visual'][-1],src['rgb0'][0])
+        rgb,_,_,r=env.step_multiple(physical(u));return r['state'],rgb['visual'],r['n_contacts']
+    for j,r in enumerate(rows):
+        actions=data['choice'][j];command=np.concatenate([b[q,:5] for b,q in zip(banks,actions)])
+        np.testing.assert_array_equal(command,data['chosen'][j]);np.testing.assert_array_equal(physical(command),data['chosen_physical'][j])
+        np.testing.assert_allclose(norm(physical(command)),command,atol=1e-6,rtol=1e-6)
+        start=time.monotonic();state,images,touched=execute(command);path_time.append(time.monotonic()-start)
+        assert state.shape==(25,7) and np.isfinite(state).all() and hasharray(images[-1])==data['end_hash'][j]
+        for step in range(5):
+            picture=images[5*step-1] if step else src['rgb0'][0];prop=state[5*step-1,[0,1,5,6]] if step else src['prop0'][0]
+            use=src['rgb0'][0] if r['stale']=='True' else picture
+            triple=tuple(map(hasharray,(picture,use,prop)));np.testing.assert_array_equal(triple,data['trace'][j,step])
+            ix=int(data['indices'][j,step]);sig=(tuple(actions[:step]),r['obs_map'],*triple[1:],data['bank'][step]);assert data['bank_used'][ix]==sig[-1]
+            require(trace.setdefault(sig,ix)==ix and expected.setdefault(ix,sig)==sig,'Prediction shared across diverging histories')
+        require(goals.setdefault(r['goal_map'],data['targets'][j])==data['targets'][j],'Goal changed')
+        states.append(state);contacts.append(touched)
+        if i<128 and j<7:
+            full=banks[0][actions[0]];start=time.monotonic();open_state,_,_=execute(full);one_time.append(time.monotonic()-start)
+            np.testing.assert_array_equal(open_state[:5],state[:5]);opens.append(open_state);one_cmd.append(full)
+    env.close();assert len(trace)*64==int(record['rollouts']) and len(expected)+int(record['cache_hits'])==255
+    extra=dict(one_shot=opens,open_cmd=one_cmd,one_shot_s=one_time) if i<128 else {}
+    save(out,seed=seed,index=i,state=states,goal=truth['goal'][0],history=truth['history'][0],face=truth['face'][0],
+        contacts=contacts,goal_contact=truth['goal_contact'][0],roles=data['roles'],latency=path_time,**extra)
+    r=dict(**key._asdict(),input_sha256=records('L')[i]['input_sha256'],condition='Lreplay',decisions=record['sha256'],file=str(out),sha256=sha(out),
+        simulation_s=time.monotonic()-t0,replayed=51,one_shot=len(opens),evaluated=len(trace),cache_hits=int(record['cache_hits']),device=record['device'])
+    dump(meta,r);return r
+
+def main():
+    global log,rows
+    base=verify('Lfeedback');log=read_csv(Path(base['details']['list']));rows=read_csv(checked(T16/'lock/decisions.csv'))[17:]
+    require(len(rows)==51 and len(log)==512,'feedback count');records('L');torch.set_num_threads(1);cv2.setNumThreads(1)
+    assert tuple(keys('L')[:128])==cases('L512','planned','C128')
+    with jobrun('T32',512,'L512 全策略独立仿真复核') as progress:
+        out=[]
+        with ProcessPoolExecutor(max_workers=int(sys.argv[1]),mp_context=get_context('fork')) as ex:
+            for j,x in enumerate(ex.map(one,range(512))):
+                out.append(x)
+                if (j+1)%16==0:progress(j+1,'按初态复位，逐步检查输入与选择')
+        perm=order(out,family='L512',stage='planned',condition='Lreplay',expected_hashes={Case.parse(r):r['input_sha256'] for r in records('L')})
+        require(perm==list(range(512)),'Replay out of order');result={k:sum(r[k] for r in out) for k in ('one_shot','replayed','evaluated','cache_hits')}
+        assert result['one_shot']==896 and result['replayed']==26112
+        path='feedback/replay.csv';table(path,out);seal('Lreplay',[path,'checks/Lfeedback.json'],result)
+        progress(512,'26,112 条反馈轨迹及 896 条首轮一次执行均已复演','回放通过',path)
+if __name__=='__main__':main()

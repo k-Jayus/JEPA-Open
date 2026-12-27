@@ -1,0 +1,69 @@
+"""Same model, score, elite rule and noise as each original protocol. No simulator import here."""
+from backend import *
+from phase3.dw_roles import Runner,repeat_item
+from planning.objectives import create_objective_fn
+from phase3.dw_runtime import digest
+from datasets.pusht_dset import PROPRIO_MEAN,PROPRIO_STD
+from datasets.img_transforms import default_transform
+from cem_data import OBS,LEGACY
+
+class CEM:
+    def __init__(self,group):
+        self.legacy=group=='O50';self.net=start('MV' if self.legacy else 'DMV');self.wm=self.net.wm
+        self.b=coefficient();self.runners={};self.objective=create_objective_fn(1,2)
+        self.width=24 if self.legacy else bs;self.tau=transforms()[2]
+        self.sizes=(self.width,300%self.width);assert self.sizes[1]==12
+        if self.legacy:
+            # Exact historical observation conversion. Goals were encoded in a single 50-image batch.
+            with np.load(checked(LEGACY/'inputs.npz')) as z:self.raw={k:z[k] for k in OBS}
+            self.views={}
+            for s in ('0','g'):
+                x=t.tensor(self.raw['rgb'+s]).permute(0,1,4,2,3)/255.;p=t.tensor(self.raw['prop'+s])
+                self.views[s]=dict(visual=default_transform(224)(x).cuda(),proprio=((p-PROPRIO_MEAN)/PROPRIO_STD).cuda())
+            self.goals={k:self.wm.encode_obs(self.convert(self.views['g'],k)) for k in ('base','real')}
+    def mobile(self,x,key):
+        h,r,v,_=m_rows(self.net,x)
+        if not self.legacy:r=(h@self.net.L.T)*self.tau
+        if key=='real':r=r+v@self.b
+        else:assert key=='base'
+        return self.net.basis.expand(r)
+    def convert(self,views,key):
+        return dict(visual=self.mobile(views['visual'][:,0],key)[:,None],proprio=views['proprio'])
+    def view(self,rgb,key):
+        x=pixels(rgb)
+        if key in ('base','real'):return self.mobile(x,key)
+        return self.net.visual(x,key)
+    def compute(self,d,i,obs,goal,rounds=30):
+        begin=time.monotonic();hashes={};times=[]
+        if self.legacy:
+            for k in OBS:np.testing.assert_array_equal(d[k],self.raw[k][i,0])
+            target=repeat_item(self.goals[goal],i,300)
+        else:
+            src=self.view(d['rgb0'],obs);p=normalize(d['prop0']);g=self.view(d['rgbg'],goal);pg=normalize(d['propg'])
+            target=self.wm.encode_obs(dict(visual=g[:,None],proprio=pg.reshape(1,1,4)))
+        hashes.update(target=digest(target['visual'][0]),pg=digest(target['proprio'][0]))
+        for s in self.sizes:
+            if self.legacy:start=self.convert(repeat_item(self.views['0'],i,s),obs)
+            else:start=dict(visual=src.expand(s,1,196,384),proprio=p.expand(s,1,4))
+            hashes['obs'+str(s)]=digest(start['visual']);hashes['p0']=digest(start['proprio'][0])
+            if s not in self.runners:self.runners[s]=Runner(self.wm,s,start)
+            for k,x in start.items():self.runners[s].start[k].copy_(x)
+        z=gpu(d['noise']);mu=t.zeros(5,10,device='cuda');std=t.ones_like(mu);logs=[]
+        t.cuda.synchronize();predict_start=time.monotonic()
+        for it in range(rounds):
+            act=z[it]*std+mu;act[0]=mu;parts=[];bank=[]
+            for block in act.split(self.width):
+                n=len(block);out=self.runners[n].run(block)
+                if not it and not parts and not bank:hashes['first_forward']=digest(out['visual'])
+                if self.legacy:parts.append(out)
+                else:bank.append(self.net.scores(out['visual'][:,0],out['proprio'][:,0],g.expand(n,-1,-1),pg.expand(n,-1)))
+            if self.legacy:
+                cost=self.objective({k:t.cat([part[k] for part in parts]) for k in parts[0]},target);ids=cost.argsort()[:30]
+            else:cost=t.cat(bank);ids=cost.argsort(stable=True)[:30]
+            elite=act[ids];mu=elite.mean(0);std=elite.std(0,unbiased=True);logs.append((cost,ids,mu,std,act))
+        t.cuda.synchronize();end=time.monotonic()
+        arrays={k:cpu(t.stack(col)) for k,col in zip(('cost','elite','mean','std','bank'),zip(*logs))}
+        require(all(np.isfinite(x).all() for x in arrays.values()),'Non-finite search output')
+        arrays['bank_hash']=candidates_hash(arrays.pop('bank'));arrays['action']=arrays['mean'][-1].reshape(25,2)
+        return arrays,dict(hashes=hashes,encode_and_setup_s=predict_start-begin,predict_s=end-predict_start,width=self.width,
+                           size=rounds*300,stable=not self.legacy,**measure_info())

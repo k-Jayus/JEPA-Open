@@ -1,0 +1,46 @@
+"""New PushT starts from the sealed v2 generator. Keep outcomes separate."""
+from paths_v2 import (init_env,conditional,physical,start_reset,prop,PushTWrapper,torch,cv2,configs)
+from study import *
+from multiprocessing import get_context
+from concurrent.futures import ProcessPoolExecutor
+
+
+def generate(job):
+    folder,idx,seed,k,pics=job
+    root=Path('data')/folder
+    nm=f'{idx:06d}'
+    note=root/'receipts'/f'{nm}.json'
+    a=root/'inputs'/f'{nm}.npz';b=root/'outcomes'/f'{nm}.npz'
+    if note.is_file():
+        r=read(note);assert r['seed']==seed and r['bank']==k and sha(a)==r['inputs'] and sha(b)==r['outcomes'];return r
+    src,d=init_env(seed)
+    x=src['prop0'].reshape(2,2).astype(float)
+    actions,_=conditional(seed,x,d['response'],7,k)
+    assert len(np.unique(np.concatenate([actions,d['goal_cmd'][None]]),axis=0))==k+1
+    save(a,**src,action=actions)
+    env=PushTWrapper();ends=[];frames=[]
+    try:
+        for cmd in actions:
+            images,h,c=start_reset(env,seed,d['initial'],d['approach'])
+            assert np.array_equal(h,d['history']) and np.array_equal(images[-1],src['rgb0'])
+            obs,_,_,info=env.step_multiple(physical(cmd));ends.append(info['state'][-1]);
+            if pics:frames.append(obs['visual'][-1])
+    finally:env.close()
+    ends=np.stack(ends)
+    delta=np.linalg.norm((prop(ends).astype('f8')-src['propg']).reshape(k,2,2),axis=2).max(0)
+    assert delta.max()<.0003
+    with write(b,'wb') as f:np.savez_compressed(f,ends=ends,frames=np.asarray(frames),**d)
+    r=dict(index=idx,seed=seed,bank=k,inputs=sha(a),outcomes=sha(b),reset_hash=digest(d['initial']),goal_hash=digest(src['rgbg']),start_hash=digest(src['rgb0']),cmd_hash=digest(actions),pos_max=delta[0],velocity_max=delta[1])
+    dump(note,r);return r
+
+def prepare(folder,seed,n,k,pics,workers):
+    assert folder.isalnum() and (folder=='cal' or folder=='pilot' or (Path('protocol')/(folder+'.json')).is_file())
+    torch.set_num_threads(1);cv2.setNumThreads(1);configs('DW-P')
+    with ProcessPoolExecutor(max_workers=workers,mp_context=get_context('fork')) as pool:
+        data=[]
+        for i,r in enumerate(pool.map(generate,[(folder,i,seed+i,k,pics) for i in range(n)])):
+            data.append(r)
+            if i%128==0:print(utc(),i)
+    assert len(set(row['reset_hash'] for row in data))==n
+    table(Path('data')/folder/'manifest.csv',data);print('ok',utc(),n)
+if __name__=='__main__':prepare(sys.argv[1],*map(int,sys.argv[2:]))

@@ -1,0 +1,21 @@
+.external/
+.local/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+/outputs/
+/release/
+# Local snapshots and acceptance records describe a specific assembled copy.
+/DISTRIBUTION.json
+/SHA256SUMS
+/acceptance.json
+*.log
+.DS_Store
+# Fitted weights and reproduction arrays are distributed separately from Git.
+/checkpoints/*.npz
+/checkpoints/*.pt
+/data/*.npz
+/legacy/**/*.npz
+/legacy/**/*.pt

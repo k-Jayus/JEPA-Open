@@ -1,0 +1,69 @@
+"""Generate starts without screening on contact or task outcome."""
+from log21 import *
+from lock21 import allocation,case,overlap
+from protocol_checks import j_pusher_maxima
+from paths_v2 import init_env,conditional,start_reset,PushTWrapper,prop,torch,configs,cv2
+from pilot_physics import moving, physical, norm, rng, GP
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+
+
+def jcase(seed):
+    src,d=init_env(seed);x=src['prop0'].reshape(2,2).astype(float)
+    bank,attempts=conditional(seed,x,d['response'],7,64)
+    assert len(np.unique(np.concatenate([bank,d['goal_cmd'][None]]),axis=0))==65
+    env=PushTWrapper();ends=[];contact=[]
+    try:
+        for cmd in bank:
+            images,h,c=start_reset(env,seed,d['initial'],d['approach'])
+            assert np.array_equal(h,d['history']) and np.array_equal(images[-1],src['rgb0'])
+            obs,_,_,info=env.step_multiple(physical(cmd))
+            ends.append(info['state'][-1]);contact.append(info['n_contacts'])
+    finally:env.close()
+    ends=np.stack(ends);pos,vel=j_pusher_maxima(prop(ends),src['propg'])
+    d.update(ends=ends,contacts=np.asarray(contact),propg=src.pop('propg'),attempts=attempts)
+    return dict(**src,action=bank),d,dict(pos_max=pos,velocity_max=vel,retry=d['retry'],goal_attempt=d['goal_attempt'],attempts=attempts)
+
+
+def original_order(seed,j,bank):
+    # Recover the single original permutation with an independent, identical PCG64 stream.
+    g=rng(seed,3,j);seq=.18*(GP@g.normal(size=(48,25,2)))
+    seq+=g.normal(0,.06,(48,1,2))-seq.mean(1,keepdims=True)
+    short=np.zeros((16,25,2));short[:15,:5]=g.normal(0,.18,(15,1,2))
+    perm=g.permutation(64);np.testing.assert_array_equal(norm(np.concatenate([seq,short])[perm]),bank)
+    assert (np.bincount(np.where(perm<48,0,np.where(perm<63,1,2)))==[48,15,1]).all()
+    return perm
+
+def hcase(seed):
+    src,d=moving('L',seed);bank=src['action']
+    assert bank.shape==(5,64,25,2) and all(len(np.unique(a,axis=0))==64 for a in bank)
+    assert not (bank==d['goal_cmd']).all((-1,-2)).any()
+    d['permutation']=np.stack([original_order(seed,j,a) for j,a in enumerate(bank)])
+    return src,d,dict(retry=d['attempt'],permutation=digest(d['permutation']))
+
+def generate(args):
+    s,i=args;seed=case(s,i);folder=status(s);file=f'{i:05d}.npz'
+    inp=folder/'inputs'/file;truth=folder/'truth'/file;rec=folder/'receipts'/f'{i:05d}.json'
+    if rec.is_file():
+        r=get(rec);assert r['index']==i and r['seed']==seed and sha(inp)==r['input'] and sha(truth)==r['truth'];return r
+    begin=time.perf_counter();x,d,detail=(jcase if s[0]=='J' else hcase)(seed)
+    assert set(x)==({'rgb0','prop0','rgbg','action'}|({'propg'} if s[0]=='H' else set()))
+    assert all(np.isfinite(v).all() for v in list(x.values())+list(d.values()))
+    np.testing.assert_allclose(norm(physical(x['action'])),x['action'],rtol=1.e-6,atol=1.e-6)
+    save(inp,**x);save(truth,**d)
+    dt=time.perf_counter()-begin
+    row=dict(index=i,seed=seed,stream=s,input=sha(inp),truth=sha(truth),reset=digest(d['initial']),approach=digest(d['approach']),start=digest(x['rgb0']),goal=digest(x['rgbg']),command=digest(x['action']),seconds=dt,**detail)
+    dump(rec,row);return row
+
+def main(s,workers):
+    first,n=allocation(s);folder=status(s);start=time.time();torch.set_num_threads(1);cv2.setNumThreads(1);configs('DW-P')
+    data=[]
+    with ProcessPoolExecutor(max_workers=workers,mp_context=get_context('fork')) as pool:
+        for i,row in enumerate(pool.map(generate,[(s,i) for i in range(n)])):
+            data.append(row)
+            if (i+1)%64==0:log('generate',s,i+1,n,'elapsed',int(time.time()-start))
+    check=overlap(s,data);table(folder/'manifest.csv',data)
+    if len(s)==1:table(ROOT/s/'manifest.csv',data)
+    dump(folder/'inputs.json',dict(**identity(),start=first,cases=n,manifest=sha(folder/'manifest.csv'),overlap=check,seconds=time.time()-start,workers=workers))
+    log('manifest verified',s,n)
+if __name__=='__main__':main(sys.argv[1],int(sys.argv[2]))

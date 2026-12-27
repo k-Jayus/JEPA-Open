@@ -1,0 +1,86 @@
+"""Replay locked actions in the original physical scene. Check old matching endpoints."""
+
+from multiprocessing import get_context
+
+import numpy as np
+
+from . import mw_goal_execute as execs
+from . import mw_reach_data as sim
+from . import mw_reach_rank_review as replay
+from .mw_obs_select import OBJECTIVES, OBS, TASKS, G, O, R, read, read_assets, save
+from .run import D, sha
+
+
+def replay_task(task, cmd):
+    path = R / f"{task}_physics.npz"
+    assert sha(path) == read(R / "data.json")["physical"][task]
+    with np.load(path) as ref:
+        replay.START = ref["init"]
+        replay.VEC = ref["vec"]
+    assert cmd.shape[-3:] == (48, 30, 4)
+    execs.COMMANDS = cmd.reshape(-1, 48, 30, 4)
+    with get_context("fork").Pool(12, initializer=sim.setup, initargs=(task,)) as pool:
+        pairs = pool.map(execs.run_scene, range(48), chunksize=1)
+    n = sum(x[0] for x in pairs)
+    vals = np.stack([x[1] for x in pairs], axis=1).reshape(*cmd.shape[:-2], 2, 8)
+    assert np.isfinite(vals).all()
+    return vals, n
+
+
+def main():
+    batch = read_assets("select")
+    assert sha(D / "mw_obs_select.py") == read(O / "select.json")["code"]
+    old = read(G / "verified.json")["sources"]
+    b = np.load(G / "bridge.npz")
+    be = np.load(G / "bridge_replay.npz")
+    for source in (
+        "bridge.npz",
+        "bridge_replay.npz",
+        "executed_D.npz",
+        "executed_J.npz",
+    ):
+        assert sha(G / source) == old[source]
+    meta = {
+        "code": sha(__file__),
+        "source": sha(O / "select.json"),
+        "replay": sha(D / "mw_reach_rank_review.py"),
+        "action": sha(D / "mw_goal_execute.py"),
+    }
+    results = {}
+    for t in TASKS:
+        commands = np.stack([batch[k + "_" + t + "_actions"] for k in "DJ"])
+        assert commands.shape == (2, len(OBS), len(OBJECTIVES), 48, 30, 4)
+        end, n = replay_task(t, commands)
+        for q, k in enumerate("DJ"):
+            tag = k + "_" + t + "_"
+            results[tag + "end"] = end[q]
+            ex = np.load(G / ("executed_" + k + ".npz"))
+            for label, original in [("image", "image"), ("image_wrong", "whole17")]:
+                idx = list(ex["names"]).index(original)
+                np.testing.assert_array_equal(
+                    end[q, 0, OBJECTIVES.index(label)], ex[t][1, idx]
+                )
+            for key, prev in [
+                ("read", "read"),
+                ("read_xyz", "read_xyz"),
+                ("kin", "read_kin"),
+                ("read_wrong", "read_wrong"),
+                ("read_xyz_wrong", "read_wrong_xyz"),
+                ("kin_wrong", "read_wrong_kin"),
+                ("read_neutral", "read_mean"),
+            ]:
+                j = list(b[tag + "names"]).index("MM-" + prev)
+                np.testing.assert_array_equal(
+                    end[q, 0, OBJECTIVES.index(key)], be[tag + "end"][j]
+                )
+        meta[t] = {
+            "commands": int(np.prod(commands.shape[:-2])),
+            "distinct_per_episode": n,
+            "checked": 2 * 9 * 48,
+        }
+        print(t, meta[t], flush=True)
+    save("play", results, meta)
+
+
+if __name__ == "__main__":
+    main()

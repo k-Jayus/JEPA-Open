@@ -1,0 +1,1154 @@
+{
+  "version": "0.1.0-rc1",
+  "paper": "World Models Beyond Native Encoders: Guiding Perception and Task Readouts with Frozen Dynamics",
+  "conventions": {
+    "route": "observation then goal",
+    "angle": "wrapped, degrees",
+    "positive_gain": "first error minus second error",
+    "unit": "paired start or specified cluster",
+    "assets": "configs/assets.json",
+    "checkpoint_base": "checkpoints",
+    "tolerances": {
+      "reference_summary_atol": 1e-08,
+      "reference_summary_rtol": 2e-08,
+      "pvalue_atol": 1e-300,
+      "action_index_mismatches": 0,
+      "live_error_atol": 0.0001,
+      "physical_probe_atol": 0.005,
+      "reference_scaling_mse_atol": 0.0001
+    },
+    "rebuild": "python reproduce.py --mode reconstruct",
+    "gate": "python scripts/accept.py"
+  },
+  "studies": {
+    "search": {
+      "cohort": "O50",
+      "section": "4.1",
+      "figure": "4",
+      "supplement": "S6",
+      "question": "Which heterogeneous pairs control a frozen predictor in open loop?",
+      "n": 50,
+      "first_seed": null,
+      "seeds": "data/targets.npz [seed, parent, offset]",
+      "metric": "success over 50 starts from 20 parents",
+      "expected": {
+        "raw": 45,
+        "DD": 47,
+        "MM": 43,
+        "VV": 40,
+        "MV": 37,
+        "VM": 44,
+        "XV": 7,
+        "MY": 12,
+        "MEAN": 2,
+        "obs_swap": 6,
+        "goal_swap": 13
+      },
+      "interpretation": "Keep 41 must-move cases separate. The small example reduces CEM to 2 rounds, 32 proposals and 4 elites. Use 30 rounds, 300 proposals and 30 elites in full mode.",
+      "inputs": [
+        "data/search.npz",
+        "data/targets.npz",
+        "data/wrong.npz"
+      ],
+      "reference": [
+        "results/reference/search.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "D",
+        "M",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "V.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment search",
+        "small": "python reproduce.py --mode small --experiment search",
+        "full": "python reproduce.py --mode full --experiment search"
+      },
+      "expected_results_key": "search",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/search.json",
+        "live": "outputs/<mode>/search/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "raw",
+        "DD",
+        "MM",
+        "VV",
+        "VM",
+        "MV",
+        "MEAN",
+        "XV",
+        "MY",
+        "obs_swap",
+        "goal_swap"
+      ]
+    },
+    "feedback": {
+      "cohort": "L512",
+      "section": "4.1, 4.5",
+      "figure": "4, 8",
+      "supplement": "S6 (Fig. S2), S10 (Fig. S13)",
+      "question": "How does fresh visual feedback compare with repeating the start image?",
+      "n": 512,
+      "first_seed": 66400000,
+      "seeds": "66400000..66400511 inclusive",
+      "metric": "success at control 25",
+      "expected": {
+        "R18": 306,
+        "R19": 206,
+        "R20": 191,
+        "R21": 226,
+        "R22": 234,
+        "R23": 206,
+        "R25": 258,
+        "R26": 232,
+        "R28": 57,
+        "R29": 69
+      },
+      "interpretation": "Released scoring and shrinking horizon. The live policy set covers R18 through R29. Additional archived controls are replayed by verify.",
+      "inputs": [
+        "data/feedback.npz"
+      ],
+      "reference": [
+        "results/reference/search.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "D",
+        "M",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "V.npz",
+        "refinement.npz",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment feedback",
+        "small": "python reproduce.py --mode small --experiment feedback",
+        "full": "python reproduce.py --mode full --experiment feedback"
+      },
+      "expected_results_key": "feedback",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/feedback.json",
+        "live": "outputs/<mode>/feedback/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "R18",
+        "R19",
+        "R20",
+        "R21",
+        "R22",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R28",
+        "R29"
+      ]
+    },
+    "physical": {
+      "cohort": "P2048",
+      "section": "4.2, 4.5",
+      "figure": "5B",
+      "supplement": "S7 (Fig. S4), S10 (Fig. S11B)",
+      "question": "Does the encoded response track the physical action difference?",
+      "n": 2048,
+      "first_seed": 66100000,
+      "seeds": "66100000..66102047 inclusive",
+      "metric": "percentage of block-origin response energy recovered at step 25",
+      "expected": {
+        "raw": 59.1209950623927,
+        "M": 43.68522169185639,
+        "V": 49.25616216661732,
+        "real_3": 42.197585370856736
+      },
+      "interpretation": "Mirror groups are paired units. Separate sum and difference components. Intermediate refinements are stored for offline analysis.",
+      "inputs": [
+        "data/physical.npz"
+      ],
+      "reference": [
+        "results/reference/physical.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "D",
+        "M",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "V.npz",
+        "refinement.npz",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment physical",
+        "small": "python reproduce.py --mode small --experiment physical",
+        "full": "python reproduce.py --mode full --experiment physical"
+      },
+      "expected_results_key": "physical",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/physical.json",
+        "live": "outputs/<mode>/physical/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "raw",
+        "D",
+        "M",
+        "V",
+        "mean",
+        "real_3"
+      ]
+    },
+    "response": {
+      "cohort": "M2048",
+      "section": "4.3, 4.4",
+      "figure": "6, 7",
+      "supplement": "S3.8, S8 (Table S7), S9",
+      "question": "Does forecast calibration help the same readout on MM?",
+      "n": 2048,
+      "first_seed": 83920000,
+      "seeds": "83920000..83922047 inclusive",
+      "metric": "[matched px, matched deg, swapped px, swapped deg]",
+      "expected": [
+        10.986271698509556,
+        6.611606648505936,
+        19.532199008354553,
+        9.898641484271073
+      ],
+      "interpretation": "Keep exploratory and preregistered comparisons separate. This cohort includes the 512 reuse starts.",
+      "inputs": [
+        "data/response.npz"
+      ],
+      "reference": [
+        "results/reference/response.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "M"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "metric.npz",
+        "pair_DM_real3.pt",
+        "DM_roll.pt",
+        "pair_DM_last.pt",
+        "pair_DM_image.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment response",
+        "small": "python reproduce.py --mode small --experiment response",
+        "full": "python reproduce.py --mode full --experiment response"
+      },
+      "expected_results_key": "response",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/response.json",
+        "live": "outputs/<mode>/response/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "roll.pos",
+        "roll.ang",
+        "real3.pos",
+        "real3.ang",
+        "static.shared",
+        "action.shared",
+        "joint.pos",
+        "joint.ang",
+        "image.pos",
+        "image.ang",
+        "last.pos",
+        "last.ang"
+      ]
+    },
+    "vit": {
+      "cohort": "V1024",
+      "section": "4.3, 4.4",
+      "figure": "6, 7",
+      "supplement": "S3.8, S8 (Table S7), S9",
+      "question": "Does forecast calibration help the same readout on VV?",
+      "n": 1024,
+      "first_seed": 84130000,
+      "seeds": "84130000..84131023 inclusive",
+      "metric": "[matched px, matched deg, swapped px, swapped deg]",
+      "expected": [
+        10.62367500025734,
+        5.889299093982373,
+        18.397661392049798,
+        9.250338670544297
+      ],
+      "interpretation": "Preserve the independent 12-test VV family.",
+      "inputs": [
+        "data/vit.npz"
+      ],
+      "reference": [
+        "results/reference/response.csv",
+        "results/reference/vit.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "V.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "metric.npz",
+        "pair_DM_real3.pt",
+        "DM_roll.pt",
+        "pair_DM_last.pt",
+        "pair_DM_image.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment vit",
+        "small": "python reproduce.py --mode small --experiment vit",
+        "full": "python reproduce.py --mode full --experiment vit"
+      },
+      "expected_results_key": "vit",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/vit.json",
+        "live": "outputs/<mode>/vit/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "roll.pos",
+        "roll.ang",
+        "real3.pos",
+        "real3.ang",
+        "static.shared",
+        "action.shared",
+        "joint.pos",
+        "joint.ang",
+        "image.pos",
+        "image.ang",
+        "last.pos",
+        "last.ang"
+      ]
+    },
+    "transfer": {
+      "cohort": "nine ordered routes",
+      "section": "4.4",
+      "figure": "7",
+      "supplement": "S9",
+      "question": "Can a common readout transfer between observation and goal encoders?",
+      "n": 512,
+      "first_seed": 83920000,
+      "seeds": "83920000..83920511 inclusive",
+      "metric": "[matched, swapped, real3, static, swapped minus matched] by route and unit",
+      "expected": {
+        "DD/px": [
+          9.857742967594064,
+          18.697026880795256,
+          11.688904440705073,
+          11.570106885989038,
+          8.839283913201193
+        ],
+        "DD/deg": [
+          5.2900589848198205,
+          9.160474729669815,
+          6.3440270258361995,
+          6.243802026338743,
+          3.8704157448499945
+        ],
+        "DM/px": [
+          10.222128997210962,
+          19.236252742531548,
+          12.352168482806114,
+          12.3957291360021,
+          9.014123745320582
+        ],
+        "DM/deg": [
+          5.943053036763364,
+          9.691816772790151,
+          7.624007532966802,
+          6.7097772169024985,
+          3.748763736026787
+        ],
+        "DV/px": [
+          10.557193856307574,
+          18.812901148378753,
+          12.210673401132066,
+          11.794895608543145,
+          8.255707292071179
+        ],
+        "DV/deg": [
+          5.826035612724656,
+          9.24444524100921,
+          6.974783718243577,
+          6.0772477728876435,
+          3.4184096282845546
+        ],
+        "MD/px": [
+          11.367325647361119,
+          20.981764554629798,
+          14.552262077149951,
+          13.252353392777309,
+          9.614438907268681
+        ],
+        "MD/deg": [
+          6.6446206561321075,
+          10.175645834573551,
+          7.782920939007559,
+          7.495460749815257,
+          3.5310251784414426
+        ],
+        "MM/px": [
+          11.242369718428558,
+          20.154961177990376,
+          13.809410623547828,
+          14.039820287431212,
+          8.912591459561819
+        ],
+        "MM/deg": [
+          7.273320476475373,
+          10.010367812432598,
+          8.003133576302885,
+          8.189933446665897,
+          2.737047335957225
+        ],
+        "MV/px": [
+          12.173251064145273,
+          20.9514939840493,
+          14.352116057894484,
+          13.811042019054964,
+          8.778242919904025
+        ],
+        "MV/deg": [
+          7.095794992710549,
+          10.083482704232125,
+          8.46999556131746,
+          8.14191606763461,
+          2.9876877115215756
+        ],
+        "VD/px": [
+          10.787747145288321,
+          19.389539725066037,
+          13.114176184505045,
+          12.909934359623062,
+          8.601792579777715
+        ],
+        "VD/deg": [
+          6.388008657961976,
+          9.849213952666991,
+          6.5773700671840425,
+          7.094309819266304,
+          3.4612052947050156
+        ],
+        "VM/px": [
+          11.161769785121429,
+          19.15028265066553,
+          13.671885093768587,
+          13.803685322586894,
+          7.988512865544105
+        ],
+        "VM/deg": [
+          6.444711858416143,
+          10.293718616292947,
+          7.909219065361018,
+          8.044422402085708,
+          3.8490067578768032
+        ],
+        "VV/px": [
+          11.197006569598457,
+          19.60609550249017,
+          13.347459081628225,
+          12.844466417847443,
+          8.409088932891715
+        ],
+        "VV/deg": [
+          6.572971345947187,
+          10.231789848640464,
+          7.495284075133042,
+          7.207216313788976,
+          3.6588185026932765
+        ]
+      },
+      "interpretation": "Same 512 starts used for all nine ordered choices. Shared with M2048 and retargeting.",
+      "inputs": [
+        "data/transfer.npz",
+        "data/response.npz"
+      ],
+      "reference": [
+        "results/reference/transfer.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "D",
+        "M",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "V.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "metric.npz",
+        "pair_DM_real3.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment transfer",
+        "small": "python reproduce.py --mode small --experiment transfer",
+        "full": "python reproduce.py --mode full --experiment transfer"
+      },
+      "expected_results_key": "transfer",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/transfer.json",
+        "live": "outputs/<mode>/transfer/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "DD_roll.pos",
+        "DD_roll.ang",
+        "DD_real3.pos",
+        "DD_real3.ang",
+        "DD_static.shared",
+        "DM_roll.pos",
+        "DM_roll.ang",
+        "DM_real3.pos",
+        "DM_real3.ang",
+        "DM_static.shared",
+        "DV_roll.pos",
+        "DV_roll.ang",
+        "DV_real3.pos",
+        "DV_real3.ang",
+        "DV_static.shared",
+        "MD_roll.pos",
+        "MD_roll.ang",
+        "MD_real3.pos",
+        "MD_real3.ang",
+        "MD_static.shared",
+        "MM_roll.pos",
+        "MM_roll.ang",
+        "MM_real3.pos",
+        "MM_real3.ang",
+        "MM_static.shared",
+        "MV_roll.pos",
+        "MV_roll.ang",
+        "MV_real3.pos",
+        "MV_real3.ang",
+        "MV_static.shared",
+        "VD_roll.pos",
+        "VD_roll.ang",
+        "VD_real3.pos",
+        "VD_real3.ang",
+        "VD_static.shared",
+        "VM_roll.pos",
+        "VM_roll.ang",
+        "VM_real3.pos",
+        "VM_real3.ang",
+        "VM_static.shared",
+        "VV_roll.pos",
+        "VV_roll.ang",
+        "VV_real3.pos",
+        "VV_real3.ang",
+        "VV_static.shared"
+      ]
+    },
+    "retarget": {
+      "cohort": "goal switch",
+      "section": "4.4",
+      "figure": "7",
+      "supplement": "S9",
+      "question": "Can a new goal reuse the candidate response bank?",
+      "n": 512,
+      "first_seed": 83920000,
+      "seeds": "83920000..83920511 inclusive",
+      "metric": "[correct, swapped, gain, paired SE, fraction changed]",
+      "expected": {
+        "DM_roll/px": [
+          11.531837244252662,
+          25.939700977810126,
+          14.407863733557463,
+          0.8663428705923347,
+          0.861328125
+        ],
+        "DM_roll/deg": [
+          6.4261664622566865,
+          13.934613923401319,
+          7.508447461144634,
+          0.4978004460643669,
+          0.828125
+        ],
+        "pair_DM_roll/px": [
+          11.778240164006126,
+          26.829014737109826,
+          15.050774573103702,
+          0.8420645657217307,
+          0.837890625
+        ],
+        "pair_DM_roll/deg": [
+          7.408548755489375,
+          14.363875890278806,
+          6.955327134789429,
+          0.47475837835004825,
+          0.787109375
+        ]
+      },
+      "interpretation": "Two goals share one forecast bank. Starts overlap the first 512 of M2048.",
+      "inputs": [
+        "data/retarget.npz",
+        "data/response.npz"
+      ],
+      "reference": [
+        "results/reference/retarget.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "M"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "DM_roll.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment retarget",
+        "small": "python reproduce.py --mode small --experiment retarget",
+        "full": "python reproduce.py --mode full --experiment retarget"
+      },
+      "expected_results_key": "retarget",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/retarget.json",
+        "live": "outputs/<mode>/retarget/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "roll0.pos",
+        "roll0.ang",
+        "roll1.pos",
+        "roll1.ang",
+        "joint0.pos",
+        "joint0.ang",
+        "joint1.pos",
+        "joint1.ang"
+      ]
+    },
+    "refinement": {
+      "cohort": "Q2048",
+      "section": "4.5, 4.1",
+      "figure": "8C",
+      "supplement": "S6 (Fig. S1B), S10",
+      "question": "Does nullspace refinement improve four-way selection?",
+      "n": 2048,
+      "first_seed": 65351000,
+      "seeds": "65351000..65353047 inclusive",
+      "metric": "successes in 8192 questions from 2048 independent layouts",
+      "expected": {
+        "MM": 6252,
+        "M__real_3": 6514,
+        "real_3__M": 6314,
+        "real_3__real_3": 6437
+      },
+      "interpretation": "One layout contributes four questions. Live runs cover the nine principal roles. The CPU audit includes the additional ablations.",
+      "inputs": [
+        "data/refinement.npz"
+      ],
+      "reference": [
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/bridge.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "D",
+        "M",
+        "V"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "V.npz",
+        "refinement.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment refinement",
+        "small": "python reproduce.py --mode small --experiment refinement",
+        "full": "python reproduce.py --mode full --experiment refinement"
+      },
+      "expected_results_key": "refinement",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/refinement.json",
+        "live": "outputs/<mode>/refinement/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "MM",
+        "M__real_3",
+        "real_3__M",
+        "real_3__real_3",
+        "raw",
+        "DD",
+        "MV",
+        "VM",
+        "VV"
+      ]
+    },
+    "single": {
+      "cohort": "J2816",
+      "section": "4.3, 4.6",
+      "figure": "6, 9",
+      "supplement": "S8, S11",
+      "question": "Separate perception changes from calibration changes in fixed choice.",
+      "n": 2816,
+      "first_seed": 91300000,
+      "seeds": "91300000..91302815 inclusive",
+      "metric": "paired gain in px or degrees, family of 44",
+      "expected": {
+        "J01.P": 1.9346986839907923,
+        "J02.P": 1.9810083533086391,
+        "J03.P": -0.11228272926653092,
+        "J04.P": -0.6346051717403649,
+        "J05.P": 2.4849571943549345,
+        "J06.P": 1.9626347518811007,
+        "J07.P": 1.8503520226145698,
+        "J08.P": 1.3000935122504271,
+        "J09.P": 0.04630966931784716,
+        "J10.P": 8.160137301823447,
+        "J11.P": 7.678353660911941,
+        "J01.A": 1.2286882811413404,
+        "J02.A": 0.9260797185005013,
+        "J03.A": -0.46319619388815225,
+        "J04.A": -0.42784889028297673,
+        "J05.A": 1.1996690763238398,
+        "J06.A": 1.2350163799290153,
+        "J07.A": 0.771820186040863,
+        "J08.A": 0.8008393908583639,
+        "J09.A": -0.3026085626408393,
+        "J10.A": 3.3473022288230663,
+        "J11.A": 2.95669842770935
+      },
+      "interpretation": "All 64 paths have pusher position and velocity norms strictly below 0.0003 from the goal.",
+      "inputs": [
+        "data/J.npz",
+        "data/J_replay.npz",
+        "data/J_vectors.npz"
+      ],
+      "reference": [
+        "results/reference/formal.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "M"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "refinement.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "metric.npz",
+        "pair_DM_real3.pt",
+        "DM_roll.pt",
+        "pair_DM_last.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment single",
+        "small": "python reproduce.py --mode small --experiment single",
+        "full": "python reproduce.py --mode full --experiment single"
+      },
+      "expected_results_key": "single",
+      "default_example_index": 246,
+      "outputs": {
+        "verify": "outputs/verify/single.json",
+        "live": "outputs/<mode>/single/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "A.shared",
+        "B.pos",
+        "B.ang",
+        "C.pos",
+        "C.ang",
+        "D.shared",
+        "E.pos",
+        "E.ang",
+        "F.pos",
+        "F.ang",
+        "G.shared",
+        "K.pos",
+        "K.ang",
+        "R.pos",
+        "R.ang",
+        "O.pos",
+        "O.ang",
+        "T.pos",
+        "T.ang"
+      ],
+      "original_forecasts": 360448,
+      "original_aggregate_worker_hours": 3.09646
+    },
+    "closed": {
+      "cohort": "H3072",
+      "section": "4.3, 4.6",
+      "figure": "6, 9",
+      "supplement": "S8, S11",
+      "question": "Separate perception changes from calibration changes in closed-loop control.",
+      "n": 3072,
+      "first_seed": 91400000,
+      "seeds": "91400000..91403071 inclusive",
+      "metric": "paired gain in px or degrees, family of 44",
+      "expected": {
+        "H01.P": 2.566701708246176,
+        "H02.P": 2.1489419169712796,
+        "H03.P": 0.3185581141240368,
+        "H04.P": -0.8694651864434849,
+        "H05.P": 6.308212383930353,
+        "H06.P": 5.12018908336283,
+        "H07.P": 5.438747197486868,
+        "H08.P": 1.697236521802691,
+        "H09.P": -0.4177597912748961,
+        "H10.P": 17.604080832946355,
+        "H11.P": 16.30530079361122,
+        "H01.A": 0.12638872875071652,
+        "H02.A": -0.12344478339058768,
+        "H03.A": -0.12347943915516246,
+        "H04.A": -0.3233279702588517,
+        "H05.A": 2.7650828921075736,
+        "H06.A": 2.5652343610038844,
+        "H07.A": 2.441754921848722,
+        "H08.A": -0.19693924150813513,
+        "H09.A": -0.24983351214130414,
+        "H10.A": 7.478776904566023,
+        "H11.A": 7.4845298081378155
+      },
+      "interpretation": "Replan with 25 controls, execute 5, repeat 5 times. G, K and R are limited to starts 0 through 255. Published controls are descriptive.",
+      "inputs": [
+        "data/H.npz",
+        "data/H_replay_17.npz",
+        "data/H_replay_12.npz"
+      ],
+      "reference": [
+        "results/reference/formal.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "M"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "refinement.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "metric.npz",
+        "pair_DM_real3.pt",
+        "DM_roll.pt",
+        "pair_DM_last.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment closed",
+        "small": "python reproduce.py --mode small --experiment closed",
+        "full": "python reproduce.py --mode full --experiment closed"
+      },
+      "expected_results_key": "closed",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/closed.json",
+        "live": "outputs/<mode>/closed/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "A.shared",
+        "B.pos",
+        "B.ang",
+        "C.pos",
+        "C.ang",
+        "D.shared",
+        "E.pos",
+        "E.ang",
+        "F.pos",
+        "F.ang",
+        "G.shared",
+        "K.pos",
+        "K.ang",
+        "R.pos",
+        "R.ang",
+        "P0.shared",
+        "P+.shared"
+      ],
+      "policies_after_first_256": [
+        "A.shared",
+        "B.pos",
+        "B.ang",
+        "C.pos",
+        "C.ang",
+        "D.shared",
+        "E.pos",
+        "E.ang",
+        "F.pos",
+        "F.ang",
+        "P0.shared",
+        "P+.shared"
+      ],
+      "original_forecasts": 9388160,
+      "original_aggregate_worker_hours": 57.23354
+    },
+    "matching": {
+      "cohort": "cross-calibration",
+      "section": "4.6",
+      "figure": "9",
+      "supplement": "S11.1 (Table S15, Fig. S17)",
+      "question": "Does the effect of a map depend on which readout is deployed?",
+      "n": 1536,
+      "first_seed": 95200000,
+      "seeds": "95200000..95201535 inclusive",
+      "metric": "paired gain in px, family of five",
+      "expected": {
+        "C-Y": -0.26485225859640843,
+        "I": 2.043563572573625,
+        "F-Y": 0.6729317228220776,
+        "X-Y": 1.1057795911551394,
+        "X-C": 1.3706318497515475
+      },
+      "interpretation": "Confirmation covers position and a single recalibration. The matching interaction is supported. C minus Y remains unresolved.",
+      "inputs": [
+        "data/matching.npz",
+        "data/development.npz"
+      ],
+      "reference": [
+        "results/reference/matching.csv",
+        "results/verified/audit.json"
+      ],
+      "source": [
+        "src/jepa_open/live.py",
+        "src/jepa_open/model.py",
+        "src/jepa_open/protocols.py",
+        "src/jepa_open/simulation.py",
+        "src/jepa_open/compare.py",
+        "src/jepa_open/verify.py",
+        "src/jepa_open/runs.py"
+      ],
+      "assets": [
+        "world",
+        "M"
+      ],
+      "checkpoints": [
+        "basis.npz",
+        "geometry.npz",
+        "M.npz",
+        "refinement.npz",
+        "grid.pt",
+        "pair_DM_roll.pt",
+        "pair_DM_plus.pt",
+        "probe.npz"
+      ],
+      "commands": {
+        "verify": "python reproduce.py --mode verify --experiment matching",
+        "small": "python reproduce.py --mode small --experiment matching",
+        "full": "python reproduce.py --mode full --experiment matching"
+      },
+      "expected_results_key": "matching",
+      "default_example_index": 0,
+      "outputs": {
+        "verify": "outputs/verify/matching.json",
+        "live": "outputs/<mode>/matching/summary.json"
+      },
+      "hardware": "CPU statistics, GPU recommended for live inference",
+      "policy_set": [
+        "C.pos",
+        "F.pos",
+        "X.pos",
+        "Y.pos"
+      ],
+      "development_only": {
+        "first_seed": 95100000,
+        "n": 256,
+        "endpoints": [
+          "position",
+          "angle"
+        ]
+      },
+      "policy_matrix": {
+        "C": "W0/R0",
+        "F": "W+/R0",
+        "X": "W0/R+",
+        "Y": "W+/R+"
+      }
+    }
+  },
+  "supplementary": {
+    "V21": {
+      "section": "S7",
+      "n": 21,
+      "sizes": [
+        64,
+        256,
+        512,
+        1024
+      ],
+      "order_seed": "[20261222,32,order]",
+      "command": "python scripts/reference_scaling.py --strict",
+      "result": "results/verified/reference-scaling.json"
+    },
+    "historical": {
+      "section": "S6–S12",
+      "command": "python reproduce.py --experiment historical --mode verify",
+      "includes": [
+        "54 v1",
+        "13 v2",
+        "20 + 14 response",
+        "V21",
+        "Reach",
+        "redirection"
+      ]
+    },
+    "Reach": {
+      "section": "S12.1, S12.2",
+      "command": "python scripts/reach.py",
+      "starting_point": "archived trajectories, calibration coefficients, planner outputs and states",
+      "result": "results/verified/reach.json"
+    },
+    "diagnostics": {
+      "section": "S5, S11",
+      "command": "python scripts/diagnostics.py",
+      "result": "results/verified/diagnostics.json"
+    },
+    "geometry": {
+      "section": "S7, S10",
+      "command": "python scripts/check_weights.py",
+      "result": "results/verified/geometry.json"
+    }
+  }
+}

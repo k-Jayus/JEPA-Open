@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>JEPA Open · PushT experiments</title>
+<link rel="stylesheet" href="lab.css"><script defer src="examples.js"></script><script defer src="lab.js"></script>
+</head><body>
+<header class="bar"><div class="wrap brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#142e37"/><path d="M7 7h18v5h-6v13h-6V12H7Z" fill="#77e4bf"/><circle cx="24" cy="22" r="3" fill="white"/></svg>JEPA Open<span class="divider"></span><span>PushT experiments</span><div class="offline"><i></i>Offline replay</div></div></header>
+<main class="wrap">
+<nav aria-label="Experiment"><button data-id="single">01 &nbsp; Task switch</button><button data-id="transfer">02 &nbsp; Encoders</button><button data-id="retarget">03 &nbsp; Goal switch</button><button data-id="matching">04 &nbsp; Matching</button></nav>
+<section class="intro"><div><div id="ref" class="eyebrow"></div><h1 id="title"></h1><p id="question"></p></div><label class="start">Start seed<select id="seed" aria-label="Start seed"></select></label></section>
+<div class="workspace"><section class="left">
+<div class="panel view">
+<div class="top"><h2>Physical replay</h2><span id="frame"></span></div>
+<div class="board"><svg id="scene" viewBox="0 0 512 512" role="img" aria-label="Recorded block movement, target pose and frozen model prediction"><defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#cdd8d7"/></pattern></defs><rect x="1" y="1" width="510" height="510" fill="url(#grid)"/><g id="stage"></g></svg><div id="scale">50 px</div></div>
+<div class="legend"><span><i class="goal"></i>Target</span><span><i class="object"></i>Block</span><span><i class="agent"></i>Pusher</span><span><i class="truth"></i>Actual</span><span><i class="forecast"></i>Probe</span></div>
+<div class="player"><button id="play" aria-label="Play or pause trajectory">Play</button><input type="range" min="0" max="25" value="25" id="time" aria-label="Simulation step"><output id="timeOut">25 / 25</output></div>
+</div>
+</section>
+<section class="right">
+<div class="panel"><div class="top"><h2>Policy</h2><span id="condition"></span></div>
+<div id="fields"></div><p id="policyNote" class="small"></p></div>
+<div class="panel outcome" aria-live="polite"><div class="top"><h2>Final block error</h2><span>Lower is better</span></div><div class="metrics"><div><span>Position</span><strong id="position"></strong><small>px</small></div><div><span>Orientation</span><strong id="angle"></strong><small>°</small></div></div></div>
+<div class="panel scores"><div class="top"><h2>Candidate scores</h2><span id="which"></span></div><div id="rounds"></div><svg id="bars" viewBox="0 0 440 97" role="img" aria-label="Costs of all 64 candidate commands, minimum marked in green"></svg><div class="axis"><span>0</span><span>Command index</span><span>63</span></div><p id="explain" class="small"></p></div>
+</section></div>
+<section class="details"><h2>Reading this example</h2><p id="context"></p><p>The dark trace follows the simulated block origin. The dashed orange trace decodes the frozen forecast at steps 5, 10, 15, 20 and 25 with a separate linear probe. Each policy chose its action before this probe ran. Coordinates use the 512-pixel simulator frame.</p><p>Each replay comes from one recorded start. Use the paired cohort estimates to assess effects across starts.</p><div class="cmd"><code id="cmd"></code></div></section>
+</main><footer class="wrap">JEPA Open &nbsp; / &nbsp; Frozen DINO-WM &nbsp; / &nbsp; PushT</footer>
+<noscript>This replay requires JavaScript enabled in the browser.</noscript>
+</body></html>
+

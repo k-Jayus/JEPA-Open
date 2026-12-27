@@ -1,0 +1,42 @@
+"""Q2048 observation-role rollouts. Keep one immutable set of forecasts per observation."""
+from mapping import *
+
+def compute(d,ii):
+    n=len(ii);raw,obs=maps.variants(d['rgb0']);rg,goals=maps.variants(d['rgbg'],True)
+    prop=normalize(d['prop0']);pg=normalize(d['propg']);require(t.equal(prop[:,0],prop[:,1]) and t.equal(pg[:,0],pg[:,1]),'Q proprio differs')
+    pr=prop.reshape(-1,4).repeat_interleave(4,0)[:,None];a=gpu(d['action']).repeat_interleave(2,0).reshape(-1,5,10)
+    g={e:maps.patches(rg,goals,e).reshape(n,2,196,384) for e in QGOALS}
+    cost={};pcost=[];last=[];hashes=[];cross={};offset=[];restore=0.;flips=0;reranks=0
+    for o in QOBS:
+        src=maps.patches(raw,obs,o).repeat_interleave(4,0)[:,None];y=[];z=[]
+        for sl in range(0,len(src),bs):
+            v,q=net.rollout(src[sl:sl+bs],pr[sl:sl+bs],a[sl:sl+bs]);y.append(v[:,-1].contiguous());z.append(q[:,-1].contiguous())
+        y=t.cat(y);z=t.cat(z);r,res=net.cache(y);y=y.reshape(n,2,4,196,384)
+        fingerprint=candidates_hash(cpu(y));hashes.append(fingerprint)
+        pc=(z.view(n,2,4,10)-net.wm.encode_proprio(pg[:,:1])[:,None]).square().mean(-1)
+        pcost.append(cpu(pc));last.append(cpu(t.cat((r,res[:,None],z),-1).reshape(n,2,4,1034)))
+        if o in ('M','real_3'):
+            offset.append(cpu((-2*r.double()@gpu(maps.alt['fixed']['mean8'])/75264).reshape(n,2,4)))
+            cross[o]=y
+        for tag,(obs_name,goal_name) in Q.items():
+            if o!=obs_name:continue
+            gt=g[goal_name]
+            ss=t.stack([(y-gt[:,None,j:j+1]).square().mean((-1,-2))+pc for j in (0,1)],2)
+            if goal_name!='raw':
+                u=goals[goal_name].reshape(n,2,1023);rec=(r.reshape(n,2,4,1023)[:,:,None]-u[:,None,:,None]).square().sum(-1)
+                rec=(rec+res.reshape(n,2,1,4))/75264+pc[:,:,None]
+                restore=max(restore,check(rec,ss));flips+=int((rec.argmin(-1)!=ss.argmin(-1)).sum())
+                reranks+=int((rec.argsort(stable=True)!=ss.argsort(stable=True)).any(-1).sum())
+            cost[tag]=cpu(ss)
+        np.testing.assert_array_equal(fingerprint,candidates_hash(cpu(y)))
+    scores=np.stack([cost[key] for key in Q],axis=1);require(np.isfinite(scores).all(),'Bad Q cost')
+    delta_y=(cross['real_3']-cross['M']).double();delta_g=(g['real_3']-g['M']).double()
+    interaction=cpu(t.stack([-2*(delta_y*delta_g[:,None,j:j+1]).mean((-1,-2)) for j in [0,1]],dim=2))
+    goal_r=np.stack([cpu(goals[gname]).reshape(n,2,1023) for gname in QGOALS if gname!='raw'],axis=1)
+    return dict(cost=scores,winner=scores.argmin(-1).astype('i1'),terminal=np.stack(last,1),prop_cost=np.stack(pcost,1),
+                goal_r=goal_r,goal_prop=cpu(pg),cmd_hash=candidates_hash(d['action']),pred_sha=np.stack(hashes,1),
+                offset=np.stack(offset,1),interaction=interaction),manifest_stats(roles=len(Q),rollouts=n*len(QOBS)*8,
+                recovered=restore,changed=flips,order_changes=reranks)
+
+if __name__=='__main__':
+    k,name,b=sys.argv[1:];assert k=='Q';net=start();maps=Maps(net);process(k,name,int(b),compute);net.verify()

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "Please cite the accompanying manuscript and the upstream models and datasets used in your evaluation."
+title: "JEPA Open — World Models Beyond Native Encoders: Guiding Perception and Task Readouts with Frozen Dynamics"
+authors:
+  - family-names: "Shu"
+    given-names: "Kaixiang"
+    affiliation: "Independent Researcher"
+repository-code: "https://github.com/k-Jayus/JEPA-Open"
+license: MIT
+version: "0.1.0-rc1"
+type: software
+keywords:
+  - frozen world models
+  - visual encoders
+  - model predictive control
+  - PushT

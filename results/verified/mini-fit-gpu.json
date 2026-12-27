@@ -1,0 +1,317 @@
+{
+  "settings": {
+    "profile": "miniature",
+    "batch": 32,
+    "runtime": {
+      "python": "3.10.4",
+      "numpy": "1.26.4",
+      "scipy": "1.15.3",
+      "torch": "2.7.1+cu128",
+      "torchvision": "0.22.1+cu128",
+      "cuda": "12.8",
+      "device": "NVIDIA GeForce RTX 3090",
+      "pymunk": "6.8.0",
+      "gym": "0.23.1",
+      "pygame": "2.5.2",
+      "shapely": "2.0.3",
+      "opencv-python": "4.6.0.66",
+      "einops": "0.4.1",
+      "pillow": "11.0.0"
+    },
+    "source": {
+      "reproduce.py": "7091c520311792950aaae80505dd39d82bb837a6fb02d01205e67f4c3d98cf26",
+      "run.py": "7f42c4e5360c26395b434e5f277d483013d42aad2d3176ceeee7e4a0dde38553",
+      "src/jepa_open/__init__.py": "6fbccda5ce5347f1c12e12e5c0c5804224d89058ab3fe2ea80965322767eaba4",
+      "src/jepa_open/_vendor/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/jepa_open/_vendor/dinov2/__init__.py": "de46accc1038b5923f4de79bba14137aee68e79679758ec83e534c728a139f7c",
+      "src/jepa_open/_vendor/dinov2/hub/__init__.py": "7cb46046bee071a39aa1afdaba411a3b85af4a79088265a216dff6cfc22ccba5",
+      "src/jepa_open/_vendor/dinov2/hub/backbones.py": "4269ae95682f3b10d1b2737fe310d13feefaade6863dc0f65e43f748379f7478",
+      "src/jepa_open/_vendor/dinov2/hub/utils.py": "15b4a9ac6f45212123f3dfe7b7e8a4ff1d4466bc9c4d4da9ed9bed4e72a61a64",
+      "src/jepa_open/_vendor/dinov2/layers/__init__.py": "2f584e895f18c078b0c2e5c4a4a64abfd36b0ae8ec2de5886067a1e46abc19fe",
+      "src/jepa_open/_vendor/dinov2/layers/attention.py": "7ecde077575bb1e584f5fa7bd94814ca7344e7426425db8930d1e8828c39e4d7",
+      "src/jepa_open/_vendor/dinov2/layers/block.py": "86cb13f3f840f12029f2f3b0ec870f7d90f29d7f4bd39904c776ea1333e9718b",
+      "src/jepa_open/_vendor/dinov2/layers/dino_head.py": "aa39b8f4e145e222480ee467ee49314a93c50ce75db6bf15d0ac090f8a46797c",
+      "src/jepa_open/_vendor/dinov2/layers/drop_path.py": "93a38b8f7677d4ee4cc22c26f3f852d6d723036cf5730ea50ee1749dbe058f9d",
+      "src/jepa_open/_vendor/dinov2/layers/layer_scale.py": "0f540aae5e9c26c64f3713433454e04165feb82b6edac0823410d88bbb3330d0",
+      "src/jepa_open/_vendor/dinov2/layers/mlp.py": "724a0d7c35d87fc186c521b51e557dd8951e514f676fc56e98205b331e6eab38",
+      "src/jepa_open/_vendor/dinov2/layers/patch_embed.py": "c1b9fdee6ba18fe4013898e8c8d9c69c5347eabf17449f009c658cb5ac2fbfb0",
+      "src/jepa_open/_vendor/dinov2/layers/swiglu_ffn.py": "4ef239d436389206e6bdba33cc8bb75e87ad80a76e031b985da170b9afba8cfe",
+      "src/jepa_open/_vendor/dinov2/models/vision_transformer.py": "73ef7b4d64ac7a514bd7b50d1be026dab42db98cc9e7b996ac5333a5ab196c27",
+      "src/jepa_open/_vendor/proprio.py": "b5dd33aecec0006348f53b1063a49448094702c9770073ed4599626b0870eccf",
+      "src/jepa_open/_vendor/pusht.py": "7ac3922f8b798cce8bf0f21ad4243cd832254f65619394f9b5725e162899db24",
+      "src/jepa_open/_vendor/visual_world_model.py": "fbcde1347530b0ea4da35404a3485c24ca31cb845b51e93379b3f9699c559b83",
+      "src/jepa_open/_vendor/vit.py": "46e2411e988536c7ecc0f05bef8500af4b5093fb88b246de869cf1c96c850755",
+      "src/jepa_open/backward.py": "d0a4a5f859fc134564783a2ee57fd079f15d2a7ed6a66ed2ec4e09582a8d0350",
+      "src/jepa_open/bridge.py": "9f08c061d9134e100523957574d888aef518562e3aa75b3005c26e5d75b73cb0",
+      "src/jepa_open/common.py": "f4f3ac38d19d12dad6cd57f66995b584c49ec1dc0fefc25c666712b5252dfe2c",
+      "src/jepa_open/compare.py": "93c21d7314905139e62502e14c434d8bba165264eddc0738dec7a7e061832d07",
+      "src/jepa_open/factor.py": "a6b60419e88cd4e1d206d2298f0a19193f7c25635f109dc508ab846270a4ed33",
+      "src/jepa_open/historical/__init__.py": "9b34b59fee09da8cacf2194b9276f4da01eb75862dc0fd214fcaefca1cb8de9f",
+      "src/jepa_open/historical/bootstrap.py": "8424036a76ce97264d1dc11c1ad12906de97160402687c668c5178b7ddd6f5e5",
+      "src/jepa_open/historical/estimators.py": "4d65520e0c44e5f4b02b9c28c99aeb399f11e5af34563a169d5ffa10a4dc81aa",
+      "src/jepa_open/historical/extra.py": "2633f720e8e7a9d7f8cd68aadd4b26d41abd6ff587cb0752f5b9e36413bc2c12",
+      "src/jepa_open/historical/gated.py": "e40b725f271a48a9c31e2f4c2c783bbb870a0eb5e18928586e2ce114ea311a02",
+      "src/jepa_open/historical/rules.py": "4e28f8431c52f44aff9ceac9fde48f8ed26f035794b70143e8357cb8a8db64c2",
+      "src/jepa_open/kinematics.py": "bc1ed07f103998f8084924ce5caefd5e45f77991814f5e6a13ebd2fe3e52680c",
+      "src/jepa_open/live.py": "5fcc115a0d8fe3eab893de48aa7f98ff72ace9996a6ff23ab5e18d278aa59660",
+      "src/jepa_open/model.py": "b07a83532b801d622accbf60b4a0f18cdf982aa1a02dd24adc715a9dfed21a63",
+      "src/jepa_open/protocols.py": "a921acd6893d5d97eb3e20a86c480ac0975060fba503b83192eea3b90016d96e",
+      "src/jepa_open/reconstruct.py": "51e16f938572cf0a55d3d89fe8e1affa40369d0865127f8b21427eaff6086864",
+      "src/jepa_open/runs.py": "aa93ee8e5a9c1ad0688cf9d1e260a8750dcd5f335e5832a78f3a398eb5ab76eb",
+      "src/jepa_open/simulation.py": "b7c3543c7c3dd221a3776e60dc2d63e7234b388db467f1a156cdb68642e07051",
+      "src/jepa_open/verify.py": "ba063da574cebbc780464aa7622ebf1f87e12a135bfa1013e12e40435dd39d74"
+    },
+    "inputs": {
+      "anchors.npz": "8234b8736cfa36546d62cc103ff63c210260ffcb99c93f46d7eabc2b8cbe1148",
+      "clips.npz": "74144e3b1d300066f9e31085381f963a350f7116f8530c5ee5be6557cdafa525",
+      "geometry.npz": "fd68e9226163ae138fd633bb4b7f0f623bd314add8dd0b184d7ea8f3e86296e3",
+      "pairs.npz": "0ef18738eee8c4971e8899f64bc385379e2df4c995532115c822fa73b9ab1835",
+      "probe_inputs.npz": "c736d3948225a697e7dcbc93e53b48753ecc0012163296d0120ec2eeedc4f7ee",
+      "pusht.json": "ead39541f37f6995e63320bb574d7ca0dbfb31efd1aec6f1925c5148b31eaa64",
+      "signs.npz": "19874410d30f0807943af8838c57d29611300e2f83ec09af0a27332e28dbf232"
+    },
+    "external": {
+      "DW-P.pt": "524e62ae949f147e1f3642dbb52d929e3046fea27bac7ca083c8135df3e77f5a",
+      "dinov2_vits14_pretrain.pth": "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",
+      "mobilenet_v3_small-047dcff4.pth": "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f",
+      "vit_b_16-c867db91.pth": "c867db91d3e12c6cbadabb610d73c24a546bf82d8c03a9fea34f43a712ddb0e9"
+    }
+  },
+  "stages": {
+    "references": {
+      "n": 8,
+      "seconds": 4.4848411309994844,
+      "diagnostics": {
+        "orthogonality": 1.5543122344752192e-15,
+        "M_shape": [
+          4704,
+          8
+        ],
+        "V_shape": [
+          150528,
+          8
+        ]
+      },
+      "sha256": {
+        "basis.npz": "edbe0b0235783d9ddcc121a4d24db297ec60d1013eec65697b6b75f76560fd50",
+        "geometry.npz": "d6c76dda8e6cb095505b8df75f7a46f2f166d686490499392091add3f442f09c",
+        "V.npz": "8e88ca319081605cedc11baa6cf0e71ab844ed307d25113ca1acd1e19d7bf8bd",
+        "M.npz": "c94a8c85694f01d30d367c47a1870c022936d1886d3f93ac5ed7578c919593ff"
+      }
+    },
+    "refinement": {
+      "n": 8,
+      "seconds": 3.6386147220000566,
+      "diagnostics": {
+        "history": [
+          {
+            "iteration": 1,
+            "before": 372.9386537978209,
+            "after": 0.0002336026285445777
+          },
+          {
+            "iteration": 2,
+            "before": 653.9105060808832,
+            "after": 0.000255790214239788
+          },
+          {
+            "iteration": 3,
+            "before": 812.3979982540169,
+            "after": 0.00025475535890732943
+          }
+        ],
+        "relative_leak": 1.4042915275069845e-08,
+        "regularization": 0.3749845027923584
+      },
+      "sha256": {
+        "refinement.npz": "60264653c7f219c3cc81e7bb9dd100ee0231522e6f016160e39b3300f2268eeb"
+      }
+    },
+    "probe": {
+      "n": 8,
+      "seconds": 0.48055713699977787,
+      "diagnostics": {
+        "images": 8,
+        "regularization": 0.004623765791256962
+      },
+      "sha256": {
+        "probe.npz": "c992b35e63769478bbc92526841d92852030f4c8c6edb8927e8f5e7797e2fc00"
+      }
+    },
+    "metric": {
+      "n": 8,
+      "seconds": 2.0858225320007477,
+      "diagnostics": {
+        "clips": 8,
+        "trace": 0.1352862123654622
+      },
+      "sha256": {
+        "metric.npz": "0354d2946a9a4134f108f4e1661b23eed3d2aa524efa4d6908db3a289b08b908"
+      }
+    },
+    "grid": {
+      "n": 8,
+      "seconds": 2.166737321000255,
+      "diagnostics": {
+        "anchors": 8,
+        "channels": 25
+      },
+      "sha256": {
+        "grid.pt": "bc9370976a7f277404ab37f0e295061c8d84b21869d23aaf3ad5eeb85d952127"
+      }
+    },
+    "readouts": {
+      "n": 4,
+      "seconds": 5.865247792000446,
+      "diagnostics": {
+        "roll": {
+          "seed": 231,
+          "parameters": 174538,
+          "loss": [
+            8.59022331237793,
+            10.333501815795898
+          ]
+        },
+        "real3": {
+          "seed": 231,
+          "parameters": 174538,
+          "loss": [
+            8.819698333740234,
+            9.403580665588379
+          ]
+        },
+        "plus": {
+          "seed": 231,
+          "parameters": 174538,
+          "loss": [
+            8.568219184875488,
+            9.223307609558105
+          ]
+        },
+        "last": {
+          "seed": 231,
+          "parameters": 174538,
+          "loss": [
+            8.581645965576172,
+            13.948384284973145
+          ]
+        },
+        "image": {
+          "seed": 231,
+          "parameters": 174538,
+          "loss": [
+            8.859432220458984,
+            10.377670288085938
+          ]
+        },
+        "joint": {
+          "seed": 102,
+          "parameters": 89767,
+          "loss": [
+            3.2779617309570312,
+            2.83660888671875
+          ]
+        }
+      },
+      "sha256": {
+        "pair_DM_roll.pt": "2a2edec12fd5fe8092c4b8cf3d277a8bbda28c623fa76873b05544968160048a",
+        "pair_DM_real3.pt": "50d20e5ddb0d8ef648c0ba4bdc3bedbba7af65d8c7e66f21e6f9288a3fe882c5",
+        "pair_DM_plus.pt": "6bc384c1dcc1cd588184b743394bfa82c12b261ab390e1b9df5a576bc046a126",
+        "pair_DM_last.pt": "59c4a54089c7be1ac2e4e015605f94ccd9af3f59bf74544c90c0eae193a84a23",
+        "pair_DM_image.pt": "518dcf7bc8115417a4a847535ddcf2e7a92cf0d8975a0ec0bd574d44b5ed6ef2",
+        "DM_roll.pt": "34321b37141fbb3997bb06d7cbd967783f7311d90cfc632650dd9eca23aec5c9"
+      }
+    }
+  },
+  "fresh_evaluation": {
+    "seed": 99127001,
+    "forecast_banks": 2,
+    "simulated": 3,
+    "max_pusher": [
+      0.0,
+      8.529922399520072e-06
+    ],
+    "policies": {
+      "roll": {
+        "pick": 33,
+        "cost": 54.206642150878906,
+        "margin": 0.015361785888671875,
+        "error": [
+          27.936150899902213,
+          0.33104560869217803
+        ],
+        "success": false
+      },
+      "plus": {
+        "pick": 33,
+        "cost": 54.716060638427734,
+        "margin": 0.039402008056640625,
+        "error": [
+          27.936150899902213,
+          0.33104560869217803
+        ],
+        "success": false
+      },
+      "real3": {
+        "pick": 33,
+        "cost": 54.878395080566406,
+        "margin": 0.018489837646484375,
+        "error": [
+          27.936150899902213,
+          0.33104560869217803
+        ],
+        "success": false
+      },
+      "last": {
+        "pick": 33,
+        "cost": 55.26709747314453,
+        "margin": 0.03871917724609375,
+        "error": [
+          27.936150899902213,
+          0.33104560869217803
+        ],
+        "success": false
+      },
+      "image": {
+        "pick": 33,
+        "cost": 54.738101959228516,
+        "margin": 0.09899520874023438,
+        "error": [
+          27.936150899902213,
+          0.33104560869217803
+        ],
+        "success": false
+      },
+      "static": {
+        "pick": 34,
+        "cost": 0.23978647278772555,
+        "margin": 0.017421210923997427,
+        "error": [
+          1.1870760761932166,
+          0.1570943509102933
+        ],
+        "success": true
+      },
+      "action": {
+        "pick": 34,
+        "cost": 0.07046559741109379,
+        "margin": 0.010607742494904024,
+        "error": [
+          1.1870760761932166,
+          0.1570943509102933
+        ],
+        "success": true
+      },
+      "joint": {
+        "pick": 48,
+        "cost": 36.73759078979492,
+        "margin": 0.008991241455078125,
+        "error": [
+          0.15308359423199666,
+          0.20045239176153423
+        ],
+        "success": true
+      }
+    }
+  }
+}

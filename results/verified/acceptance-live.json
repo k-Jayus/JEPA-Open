@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "inventory": "all",
+  "live": true,
+  "all_examples": true,
+  "miniature_fit": true,
+  "complete_live_cohorts": false,
+  "steps": [
+    {
+      "name": "unit tests",
+      "seconds": 8.208379061999949
+    },
+    {
+      "name": "paper and historical rows",
+      "seconds": 9.53854267799943
+    },
+    {
+      "name": "diagnostics and S5",
+      "seconds": 7.043085707999126
+    },
+    {
+      "name": "3D readout re-fit and replay",
+      "seconds": 5.002839112999936
+    },
+    {
+      "name": "geometry",
+      "seconds": 3.4303187530003925
+    },
+    {
+      "name": "external assets",
+      "seconds": 7.308726761000798
+    },
+    {
+      "name": "examples",
+      "seconds": 224.25560204300018
+    },
+    {
+      "name": "full-budget matching subset",
+      "seconds": 38.627481890000126
+    },
+    {
+      "name": "resume",
+      "seconds": 6.800241328000993
+    },
+    {
+      "name": "YAML custom experiment",
+      "seconds": 24.490204462001202
+    },
+    {
+      "name": "single shard 0",
+      "seconds": 24.113999962999515
+    },
+    {
+      "name": "single shard 1",
+      "seconds": 24.444311291001213
+    },
+    {
+      "name": "merge",
+      "seconds": 0.6048928379987046
+    },
+    {
+      "name": "miniature reconstruction",
+      "seconds": 29.65186039499895
+    }
+  ],
+  "matching_interaction_px": 2.043563572573625,
+  "matching_C_minus_Y_px": -0.26485225859640843
+}

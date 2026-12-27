@@ -1,0 +1,61 @@
+"""Held-out ViT replication of the separated five-coordinate readout."""
+from decisions import *
+from deploy.factor import Separate
+from scipy.stats import t as student
+
+src=Path('data/replica');dest=Path('results/replica');feat=Path('features/replicaV');real=Path('scratch/pair_DM_real3.pt');N=1024
+
+def lock():
+    for line in Path('protocol/replica.lock').read_text().splitlines()[1:]:
+        h,p=line.split();assert sha(p)==h,p
+    return [sha('protocol/replica.lock'),sha(real),sha('replica.py'),sha('stream_replica.py')]
+
+
+def choose_all():
+    assert not (dest/'seal.json').exists();h=lock();models={k:Separate(k) for k in ['roll','last','image']}
+    models['real3']=Separate();models['real3'].net.load_state_dict(t.load(real,map_location='cpu',weights_only=True))
+    models['joint']=Backward();summary=[];mats=static();hashes=[]
+    for i in range(0,N,4):
+        p=feat/f'{i:05d}.npz';r=read(waitfile(p.with_suffix('.json')));assert sha(p)==r['file'];hashes.append(r['file'])
+        a=load(p);np.testing.assert_array_equal(a['index'],np.arange(i,i+4))
+        for j,q in enumerate(r['inputs']):
+            note=read(src/f'receipts/{i+j:06d}.json');assert q==note['inputs'] and note['seed']==84130000+i+j
+        z={k:a['V_'+k] for k in ('init','goal','roll')};x,y,u=[t.from_numpy(v) for v in z.values()]
+        c=choose(z,{},mats,{})
+        for k,m in models.items():c[k]=m(x,y,u)['cost'].numpy()
+        summary.append(np.stack(list(c.values()),axis=1))
+        if i%128==0:print(utc(),i,flush=True)
+    s=np.concatenate(summary);assert s.shape==(N,7,64,2) and lock()==h
+    save(dest/'picks.npz',names=np.array(list(c)),cost=s,choice=s.argmin(2));dump(dest/'seal.json',dict(utc=utc(),files=hashes,hashes=h,picks=sha(dest/'picks.npz')))
+
+
+def assess():
+    r=read(dest/'seal.json');assert lock()==r['hashes'] and sha(dest/'picks.npz')==r['picks']
+    assert r['files']==[sha(feat/f'{i:05d}.npz') for i in range(0,N,4)]
+    stamps=list(feat.glob('worker*.json'));assert len(stamps)==3
+    for p in stamps:
+        f=read(p)['frozen'];assert all(f[k]==MODEL['frozen_modules'][k] for k in ('V','wm'))
+    a=load(dest/'picks.npz');np.testing.assert_array_equal(a['choice'],a['cost'].argmin(2));m=rows(src/'manifest.csv');assert len(m)==N
+    unique={q['reset_hash'] for q in m};assert len(unique)==N
+    for f in ('data/cal/manifest.csv','data/pilot/manifest.csv','data/confirm/manifest.csv',V2/'sets/dev/cases.csv'):
+        assert not unique&{q['reset_hash'] for q in rows(f)}
+    outcomes=[]
+    for i,note in enumerate(m):
+        p=src/f'outcomes/{i:06d}.npz';assert sha(p)==note['outcomes'] and sha(src/'inputs'/p.name)==note['inputs'] and int(note['seed'])==84130000+i
+        b=load(p,'ends','goal');d=b['ends'].astype(float)-b['goal'].astype(float)
+        outcomes.append(np.c_[np.hypot(d[:,2],d[:,3]),np.abs((np.degrees(d[:,4])+180)%360-180)])
+    y=np.stack(outcomes);save(dest/'errors.npz',errors=y)
+    values={};means=[];tests=[]
+    for k,j in zip(a['names'].tolist(),a['choice'].transpose(1,0,2)):
+        v=values[k]=y[np.arange(N)[:,None],j,np.arange(2)];w=y[np.arange(N)[:,None],j[:,::-1],np.arange(2)]
+        if k=='roll':values['wrong']=w
+        means.append(dict(method=k,px=v[:,0].mean(),deg=v[:,1].mean(),wrong_px=w[:,0].mean(),wrong_deg=w[:,1].mean(),changed=np.mean(j[:,0]!=j[:,1])))
+    for ref in ['static','act','wrong','real3','last','image']:
+        for u,d in zip(['px','deg'],(values[ref]-values['roll']).T):
+            av=d.mean();se=d.std(ddof=1)/np.sqrt(N);half=student.isf(.025/12,N-1)*se
+            tests.append(dict(reference=ref,metric=u,gain=av,lo=av-half,hi=av+half,adjusted=min(1,24*student.sf(abs(av/se),N-1))))
+    table(dest/'means.csv',means);table(dest/'tests.csv',tests);print(means);print(tests)
+    dump(dest/'verified.json',dict(utc=utc(),replica_unique=len(unique),manifest=sha(src/'manifest.csv'),selection=sha(dest/'seal.json')))
+if __name__=='__main__':
+    if sys.argv[1]=='decide':choose_all()
+    elif sys.argv[1]=='assess':assess()

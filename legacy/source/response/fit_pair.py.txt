@@ -1,0 +1,46 @@
+from response import *
+from deploy.factor import Pair
+
+def err(d):return t.stack((d[...,:2].square().sum(-1),d[...,2].square()),-1)
+
+def test_pair(model,x,y,u):
+    n,k=u.shape[:2];model.eval()
+    with t.no_grad():
+        g=model.target(model.encode(x,y))[:,None];pred=[]
+        for start in range(0,n*k,256):
+            w=u.flatten(0,1)[start:start+256];s=x[t.arange(start,start+len(w),device=x.device)//k]
+            pred.append(model.trajectory(model.encode(s,w)))
+        a=t.cat(pred).reshape(n,k,5);_,s,r=model.compare(a,g)
+        return [(s+f*r).sqrt().cpu().numpy() for f in [1.,0.]]
+
+def fit(enc,kind,seed=231,epochs=40):
+    t.set_num_threads(2);t.manual_seed(seed);device='cuda';n=8192;tag=enc+'_'+kind
+    m=spatial_basis();fn=torchmap(m,device,25);E=truth('dev',256)
+    times=(0,2,4);dev=view(feats('dev',256,'M'),fn,times,'roll' if kind=='roll' else 'last')
+    y=t.tensor(offsets(n),dtype=t.float32,device=device);sets=[]
+    for e in enc:
+        z=feats('cal',n,e,image=True);a,g,p=view(z,fn,times,kind)
+        sets.append((a,t.cat([g[:,None],fn(z['image'])],1),p))
+    del z
+    model=Pair().to(device,memory_format=t.channels_last)
+    u=t.cat([row[0].flatten(0,2) for row in sets]);model.scale.copy_(u.std(0).clamp_min(1.e-5));model.mu.copy_(u.mean(0));del u
+    opt=t.optim.AdamW(model.parameters(),lr=.003,weight_decay=.03)
+    lr=t.optim.lr_scheduler.CosineAnnealingLR(opt,epochs,eta_min=.0001)
+    for ep in range(epochs):
+        model.train()
+        for h,ix in enumerate(t.randperm(n,device=device).split(64)):
+            a,go,p=sets[(h+ep)%len(sets)]
+            i=ix.repeat_interleave(4);j=t.arange(4,device=device).repeat(len(ix))
+            g=t.randint(4,(len(i),),device=device);g=g+(g>=j+1).long()
+            va,vb=model(a[i],go[i,g],p[i,j]);d,s,r=model.compare(va,vb)
+            la=y[i,j+1];lb=y[i,g];target=la-lb
+            target[:,2]=t.atan2((target[:,2]*.3).sin(),(target[:,2]*.3).cos())/.3
+            q=err(d-target);anchor=err(va[:,:3]-la)+err(vb[:,:3]-lb)
+            loss=q.mean()+.25*(q/r+t.log(r)).mean()+.25*anchor.mean()
+            opt.zero_grad(set_to_none=True);loss.backward();opt.step()
+        lr.step()
+        if ep+1 in (6,12,24,epochs):
+            print(utc(),tag,ep+1,*[summary(c,E) for c in test_pair(model,*dev)],flush=True)
+    t.save(model.state_dict(),'scratch/pair_'+tag+'.pt')
+if __name__=='__main__':
+    for k in sys.argv[2].split(','):fit(sys.argv[1],k)

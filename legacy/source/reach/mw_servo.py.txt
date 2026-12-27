@@ -1,0 +1,220 @@
+"""Extend the four matched Reach variants without changing the six-pilot archive."""
+
+import sys
+from time import monotonic
+
+import numpy as np
+import torch
+
+from . import mw_reach_data as sim
+from .mw_frozen_data import save, write_json
+from .mw_obs_cem import (
+    EPISODES,
+    HORIZONS,
+    PLANNER,
+    STATS,
+    cem_planner,
+    checked,
+    digest,
+    frontend,
+    objective,
+    replay_cem,
+    restored,
+    stream,
+)
+from .mw_obs_render import setup
+from .mw_obs_select import O, R, read
+from .run import D, sha
+
+S = D / "audit/mw_servo"
+GROUPS = ("raw", "raw_hold", "M", "M_hold")
+
+
+def old_file(name, i):
+    if i not in EPISODES or name == "raw_hold":
+        return None
+    return O / (
+        f"hold_{i:02d}.npz" if name == "M_hold" else f"cem/D_{name}_{i:02d}.npz"
+    )
+
+
+def datafile(name, i):
+    return old_file(name, i) or S / "cases" / f"{name}_{i:02d}.npz"
+
+
+def work():
+    return [
+        (name, i)
+        for i in [*EPISODES, *(j for j in range(48) if j not in EPISODES)]
+        for name in GROUPS
+        if old_file(name, i) is None
+    ]
+
+
+def spec():
+    return {
+        k: sha(p)
+        for k, p in [
+            ("worker", D / "mw_servo.py"),
+            ("plan", S / "PLAN.md"),
+            ("old", O / "verified.json"),
+            ("source", R / "verified.json"),
+            ("planner", PLANNER),
+            ("score", D / "mw_goal_pilot.py"),
+            ("noise", D / "mw_obs_cem.py"),
+            ("transition", D / "mw_reach_data.py"),
+            ("front", D / "mw_reach_cem.py"),
+        ]
+    }
+
+
+def validate_pair(a, b):
+    for k, n in [
+        ("cost", 1),
+        ("actions", 15),
+        ("states", 15),
+        ("obs", 2),
+        ("dist", 15),
+        ("target", 1),
+    ]:
+        np.testing.assert_array_equal(a[k][:n], b[k][:n])
+
+
+@torch.inference_mode()
+def run(rank, count, lo, hi):
+    assert 0 <= rank < count and 0 <= lo < hi <= len(work()) == 174
+    jobs = work()[lo:hi][rank::count]
+    assert jobs
+    torch.set_num_threads(1)
+    (S / "cases").mkdir(exist_ok=True, parents=True)
+    locks = spec()
+    prev = read(O / "verified.json")
+    assert locks["noise"] == prev["scripts"]["mw_obs_cem.py"]
+    for p in ["reach_input.npz", "reach_physics.npz", "features.npz", "samples.npz"]:
+        assert sha(R / p) == read(R / "verified.json")["checked"][p]
+    assert locks["planner"] == read(O / "pilot_review.json")["design"]["planner"]
+    w, models, meta = checked("D")
+    views = restored("D", "reach")
+    samples = np.load(R / "samples.npz")["a"]
+    src = np.load(R / "reach_input.npz")
+    images, hand = src["images"], src["hand"]
+    vec = np.load(R / "reach_physics.npz")["vec"]
+    trans = {}
+    setup("reach")
+    env = sim.actor
+    stamps = {}
+    try:
+        for j, (name, i) in enumerate(jobs):
+            path = datafile(name, i)
+            tag = path.with_suffix(".json")
+            assert old_file(name, i) is None
+            if tag.exists():
+                old = read(tag)
+                assert (
+                    old["locks"] == locks
+                    and old["data"] == sha(path)
+                    and old["weights"] == meta["weights"]
+                    and old["group"] == name
+                    and old["episode"] == i
+                )
+                stamps[tag.name] = sha(tag)
+                continue
+            begin = monotonic()
+            print("start", name, i, j + 1, len(jobs), flush=True)
+            hold = name.endswith("_hold")
+            role = "raw" if name.startswith("raw") else "MM"
+            if not hold and role not in trans:
+                trans[role] = frontend("D", role)
+            target = views[role][i, 1:]
+            losses, actions, frames, states, ds = [], [], [], [], []
+            solver = cem_planner(stream(i), objective(w, "D", "image", target, losses))
+            s, v = sim.start(env, sim.seeds(i)[1])
+            sim.fix(env, v)
+            np.testing.assert_array_equal(v, vec[i])
+            np.testing.assert_array_equal(s[:4], hand[i, 0])
+            for k, n in enumerate(HORIZONS):
+                assert (
+                    min(6, (env.steps_left() + 1) // 5) == n
+                    and env.elapsed_steps() == 1 + 15 * k
+                )
+                frame = env.render().copy()
+                frames.append(frame)
+                if not k:
+                    np.testing.assert_array_equal(frame, images[i, 0])
+                z = views[role][i, :1] if hold or k == 0 else trans[role](frame)
+                result = solver.plan(solver, (z, w.prop(s[None, :4])), steps_left=n)
+                chunk = result.actions.cpu().reshape(-1, 4) * torch.tensor(
+                    STATS["action_std"]
+                ) + torch.tensor(STATS["action_mean"])
+                for a in chunk.numpy():
+                    s, d, done = sim.play(env, a)
+                    ds.append(d)
+                    states.append(s)
+                    actions.append(a)
+                    if done:
+                        break
+                print(
+                    name,
+                    i,
+                    "plan",
+                    k + 1,
+                    "steps",
+                    len(ds),
+                    "sec",
+                    round(monotonic() - begin, 2),
+                    flush=True,
+                )
+            bank = {
+                "actions": np.stack(actions),
+                "states": np.stack(states),
+                "dist": np.asarray(ds),
+                "obs": np.stack(frames),
+                "cost": torch.stack(losses).cpu().reshape(7, 15, 300).numpy(),
+                "target": target.cpu().numpy(),
+            }
+            assert (
+                len(ds) == 99
+                and done
+                and all(np.isfinite(x).all() for x in bank.values())
+            )
+            noise = replay_cem(i, bank["cost"], bank["actions"], samples[i])
+            assert digest(models) == meta["weights"]
+            _, v2 = sim.start(env, sim.seeds(i)[1])
+            sim.fix(env, v2)
+            np.testing.assert_array_equal(v2, v)
+            for k, a in enumerate(actions):
+                if k % 15 == 0:
+                    np.testing.assert_array_equal(env.render(), frames[k // 15])
+                x, d, done = sim.play(env, a.copy())
+                np.testing.assert_array_equal(x, states[k])
+                assert d == ds[k] and done == (k == 98)
+            if i in EPISODES:
+                src = old_file("raw", i)
+                assert sha(src) == prev["sources"][str(src.relative_to(O))]
+                with np.load(src) as other:
+                    validate_pair(bank, other)
+            save(path, **bank)
+            write_json(
+                tag,
+                {
+                    "group": name,
+                    "episode": i,
+                    "data": sha(path),
+                    "noise": noise,
+                    "weights": meta["weights"],
+                    "locks": locks,
+                    "seconds": monotonic() - begin,
+                },
+            )
+            stamps[tag.name] = sha(tag)
+    finally:
+        env.close()
+        sim.expert.close()
+    assert spec() == locks and len(stamps) == len(jobs)
+    write_json(
+        S / f"batch_{lo}_{hi}_{rank}_{count}.json", {"locks": locks, "files": stamps}
+    )
+
+
+if __name__ == "__main__":
+    run(*map(int, sys.argv[1:]))

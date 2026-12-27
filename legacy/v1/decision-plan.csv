@@ -1,0 +1,17 @@
+id,job,route,task,cell
+R45,T35,MM,position,Y001
+R46,T35,MM,position,Y011
+R47,T35,MM,position,Y101
+R48,T35,MM,position,Y111
+R49,T35,MM,angle,Y001
+R50,T35,MM,angle,Y011
+R51,T35,MM,angle,Y101
+R52,T35,MM,angle,Y111
+R61,T35,MM,position,Y000
+R62,T35,MM,position,Y010
+R63,T35,MM,position,Y100
+R64,T35,MM,position,Y110
+R65,T35,MM,angle,Y000
+R66,T35,MM,angle,Y010
+R67,T35,MM,angle,Y100
+R68,T35,MM,angle,Y110

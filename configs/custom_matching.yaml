@@ -1,0 +1,9 @@
+# A new exploratory start with independent map and calibration choices.
+scenario: rolling
+seeds: [99129001]
+policies:
+  - {name: C, observation: M, goal: M, readout: roll, task: position}
+  - {name: F, observation: M+, goal: M+, readout: roll, task: position}
+  - {name: X, observation: M, goal: M, readout: plus, task: position}
+  - {name: Y, observation: M+, goal: M+, readout: plus, task: position}
+

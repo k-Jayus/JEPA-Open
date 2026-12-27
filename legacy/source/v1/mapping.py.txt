@@ -1,0 +1,26 @@
+from backend import *
+from variants import *
+
+class Maps:
+    def __init__(self,net):
+        self.net=net;self.A,self.inv,self.tau=transforms();self.alt=params()
+        self.coef={}
+        for name in ROUNDS+CONTROLS+VIT:
+            branch,step=name.rsplit('_',1)
+            self.coef[name]=coefficient(branch,int(step))
+        proj=load(checked(T16/'fit/vit/projection.npz'));self.proj=gpu(proj['sc']),gpu(proj['G'])
+
+    def variants(self,rgb,include_gain=False):
+        net=self.net;x=pixels(rgb);raw=net.visual(x,'raw');d=net.basis.compact(raw)
+        h,r,v,old=m_rows(net,x);V=v_rows(net.fronts['V'],self.proj,x);vr=V['hV']@net.L.T/(1./self.tau)
+        q={'D':d,'M':r,'V':vr,'mean':t.zeros_like(r)}
+        for name,b in self.coef.items():
+            if name in VIT:q[name]=vr+V['vV']@b
+            elif name=='constant_3':q[name]=r+b
+            elif name=='old_3':q[name]=r+old@b
+            else:q[name]=r+v@b
+        for name in ('mean8','mean5','approx','fixed_constant','fixed_old')+(('gain',) if include_gain else ()):
+            q[name]=r+delta_r(name,3,h,r,v,old,self.A,self.alt)
+        return raw,q
+
+    def patches(self,raw,q,name):return raw if name=='raw' else self.net.basis.expand(q[name])
