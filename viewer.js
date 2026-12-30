@@ -5,10 +5,10 @@ window.RELEASE = {
   "x": "https://x.com/KaixiangSh41321",
   "email": "614729197@qq.com",
   "site": "https://k-jayus.github.io/JEPA-Open/",
-  "paper": "",
-  "arxiv": "",
+  "paper": "https://arxiv.org/pdf/2612.42651",
+  "arxiv": "https://arxiv.org/abs/2612.42651",
   "github": "https://github.com/k-Jayus/JEPA-Open",
-  "revision": "31c22856f62e5c7b9ad5ff9286c78d6d3b0b5e39",
+  "revision": "1caadf57e1d33d59aeae5abc391a65196debc7a8",
   "data": "https://huggingface.co/datasets/Kaixiangshu/JEPA-Open-Data",
   "dataRevision": "19093b10ecbb0e5c14502ab1ad5e9ba771348e16",
   "weights": "https://huggingface.co/Kaixiangshu/JEPA-Open-Weights"
