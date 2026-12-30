@@ -80,7 +80,7 @@ python scripts/assets.py --only world data R50 M
 python run_encoder.py --encoder examples/resnet50.py --checkpoint "${JEPA_ASSETS:-$PWD/.external}/resnet50-11ad3fa6.pth" --mode planning --matrix --seed 99136000 --count 16 --batch 16 --output outputs/resnet-matrix
 ```
 
-Open `outputs/resnet-matrix/replay.json` in [Your replay on the interactive website](#play-a-replay-file). At each start all four combinations use the same goal and 64 candidate controls. Changing the observation encoder changes the forecasts. Within each pairing both tasks use the same forecasts and one frozen, pose-supervised readout.
+Open the [encoder panel](https://k-jayus.github.io/JEPA-Open/#encoder), select **Your replay** and [load the file](#play-a-replay-file) from `outputs/resnet-matrix/replay.json`. At each start all four combinations use the same goal and 64 candidate controls. Changing the observation encoder changes the forecasts. Within each pairing both tasks use the same forecasts and one frozen, pose-supervised readout.
 
 **Mean errors over 16 exploratory starts.** Each cell reports the T-block position error and the shortest angular error for the move picked under that priority. Bold values mark the requested metric.
 
@@ -101,9 +101,9 @@ We selected **#05** after inspecting all 16 starts. Only here does the position 
 
 ## Play a replay file
 
-Use the **separate interactive website** or its standalone HTML copy for file import. The public website URL is pending. The [offline demo bundled with this repository](../demos/index.html) plays eight built-in examples only.
+Use the [interactive website](https://k-jayus.github.io/JEPA-Open/) or its standalone HTML copy for file import. The [offline demo bundled with this repository](../demos/index.html) plays eight built-in examples only.
 
-1. Open **Mix encoders → Your replay** on the website. The `#encoder` link also opens the panel.
+1. Open the [encoder panel](https://k-jayus.github.io/JEPA-Open/#encoder) and select **Your replay**. From the homepage, choose **Mix encoders → Your replay**.
 2. Drop `replay.json` into the panel or choose **Open replay.json**. Try the [case 18 example](../examples/resnet50-case18.json) without running a model, or use `outputs/resnet-matrix/replay.json` from the four-pair run above.
 3. For a matrix file, choose a start–goal pairing and a trial. The browser reads the file locally, without uploading it. Closing the panel clears the imported data.
 

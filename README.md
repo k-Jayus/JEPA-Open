@@ -2,20 +2,22 @@
 
 *Guiding Perception and Task Readouts with Frozen Dynamics*
 
-Kaixiang Shu · Independent Researcher · [Data](https://huggingface.co/datasets/Kaixiangshu/JEPA-Open-Data) · [Weights](https://huggingface.co/Kaixiangshu/JEPA-Open-Weights) · [Citation](CITATION.cff)
+**Kaixiang Shu** · Independent Researcher
+
+**[Interactive Demo](https://k-jayus.github.io/JEPA-Open/) · [Paper (arXiv:2612.42651)](https://arxiv.org/abs/2612.42651) · [PDF](https://arxiv.org/pdf/2612.42651) · [Data](https://huggingface.co/datasets/Kaixiangshu/JEPA-Open-Data) · [Weights](https://huggingface.co/Kaixiangshu/JEPA-Open-Weights) · [BibTeX](#citation-and-license)**
 
 [Offline demo](#interactive-demo) · [Run your own encoder](#bring-your-own-encoder) · [Quick start](#quick-start) · [Experiments](experiments/README.md) · [Reproduce](#four-reproduction-levels)
 
-**JEPA Open** lets different visual encoders share one frozen DINO-WM predictor. In PushT, reuse its forecasts to match a block's position or orientation, or to aim for a new goal.
+**Can a frozen world model support different visual encoders and task objectives?**
+
+[JEPA Open](https://github.com/k-Jayus/JEPA-Open) lets different visual encoders share one frozen DINO-WM predictor. In PushT, you can switch between position and orientation goals or change the target while reusing the same forecasts. The effect of refining perception depends on how the readout is calibrated.
 
 <picture>
   <source media="(max-width: 650px)" srcset="docs/media/overview-compact.svg">
   <img src="docs/media/overview.svg" alt="ViT-B and MobileNet map the observation and goal into shared coordinates. Frozen DINO-WM forecasts action plans. The readout selects a push for either position or orientation.">
 </picture>
 
-**Release candidate · 0.1.0-rc1**
-
-Explore the [result tables](results/reference), [offline demo](#interactive-demo) and [feature example](#quick-start) with this repository alone. To reproduce the statistics on CPU, download the [study records](https://huggingface.co/datasets/Kaixiangshu/JEPA-Open-Data) (296 MB). Fresh predictions also use [14 fitted components](https://huggingface.co/Kaixiangshu/JEPA-Open-Weights/tree/63a0d1919fbc909ceb928bd0ae9fd3c27fd00cf8/checkpoints) (1.05 GB) and [upstream inputs](docs/ASSETS.md). The [installer](docs/DISTRIBUTION.md#from-public-hub-revisions) selects the matching versions and verifies every file.
+This repository includes the [result tables](results/reference), [offline demo](#interactive-demo) and [feature example](#quick-start). To reproduce the statistics on CPU, download the [per-start study records](https://huggingface.co/datasets/Kaixiangshu/JEPA-Open-Data) (296 MB). Fresh predictions also use [14 fitted components](https://huggingface.co/Kaixiangshu/JEPA-Open-Weights/tree/63a0d1919fbc909ceb928bd0ae9fd3c27fd00cf8/checkpoints) (1.05 GB) and [upstream inputs](docs/ASSETS.md). The [installer](docs/DISTRIBUTION.md#from-public-hub-revisions) selects the matching versions and verifies every file.
 
 ## One Forecast, Multiple Tasks
 
@@ -81,15 +83,17 @@ These results separate three questions. Does the update preserve the reference r
 
 ## Interactive Demo
 
-Open [demos/index.html](demos/index.html) from your **local copy**. The viewer works offline without Python or a GPU. Under **Task switch**, keep seed `91300246` and toggle **Position** and **Orientation** to inspect the scores behind the first animation.
+**[Try the online demo](https://k-jayus.github.io/JEPA-Open/)** to replay all 50 PushT trials, [inspect the seven that changed outcome](https://k-jayus.github.io/JEPA-Open/#seven) or [mix encoders](https://k-jayus.github.io/JEPA-Open/#mix-05-rm). To import a custom `replay.json`, open the [encoder panel](https://k-jayus.github.io/JEPA-Open/#encoder) and select **Your replay**. The file stays on your device. [Replay instructions](docs/ENCODERS.md#play-a-replay-file)
+
+**Offline demo** · Open [demos/index.html](demos/index.html) from your local copy. The viewer plays eight built-in examples without Python or a GPU. Under **Task switch**, keep seed `91300246` and toggle **Position** and **Orientation** to inspect the scores behind the first animation.
 
 [![Offline viewer with playback, the selected push, two final errors and scores for all 64 candidates.](docs/replay-preview.png)](demos/index.html)
 
 The viewer includes two starts each for **Task switch**, **Encoders**, **Goal switch** and **Matching**. In **Matching**, hold the readout fixed and switch perception, then repeat with the other readout. The dashed orange trace in the viewer is a diagnostic probe applied after selection.
 
-This offline viewer plays the eight built-in examples. To import a custom `replay.json`, use **Mix encoders → Your replay** in the [separate interactive website](docs/ENCODERS.md#play-a-replay-file). Its public URL is pending.
-
 ## Quick Start
+
+Code version `0.1.0-rc1` · [Installation profiles](docs/DISTRIBUTION.md) · [Environment and inputs](docs/ASSETS.md)
 
 ### Try the code with no model downloads
 
@@ -206,7 +210,7 @@ python scripts/assets.py --only world data R50
 python run_encoder.py --encoder examples/resnet50.py --checkpoint "${JEPA_ASSETS:-$PWD/.external}/resnet50-11ad3fa6.pth" --mode planning
 ~~~
 
-Inspect the two task choices, measured errors and 25-step simulation paths under `outputs/encoders/resnet50/planning/`. To reproduce the four ResNet-50 and MobileNet pairings on 16 starts, follow the [matrix example](docs/ENCODERS.md#mix-resnet-50-and-mobilenet). [See the interface and replay format](docs/ENCODERS.md) for the feature-only CPU example, the full 50-case search and a [single-case replay](examples/resnet50-case18.json). [Open your replay](docs/ENCODERS.md#play-a-replay-file) in the separate interactive website. The ResNet-50 example is exploratory and separate from the registered paper studies.
+Inspect the two task choices, measured errors and 25-step simulation paths under `outputs/encoders/resnet50/planning/`. To reproduce the four ResNet-50 and MobileNet pairings on 16 starts, follow the [matrix example](docs/ENCODERS.md#mix-resnet-50-and-mobilenet). [See the interface and replay format](docs/ENCODERS.md) for the feature-only CPU example, the full 50-case search and a [single-case replay](examples/resnet50-case18.json). In the [encoder panel](https://k-jayus.github.io/JEPA-Open/#encoder), select **Your replay** to load your result. The ResNet-50 example is exploratory and separate from the registered paper studies.
 
 ## Custom Experiments
 
@@ -235,7 +239,21 @@ With the template settings, four policies share two forecast banks. Results go t
 
 ## Citation and License
 
-**Kaixiang Shu.** *World Models Beyond Native Encoders: Guiding Perception and Task Readouts with Frozen Dynamics.* Preprint and JEPA Open software, version `0.1.0-rc1`. Please cite the research and the upstream assets used in your evaluation.
+**Kaixiang Shu** (2026). *World Models Beyond Native Encoders: Guiding Perception and Task Readouts with Frozen Dynamics*. [arXiv:2612.42651](https://arxiv.org/abs/2612.42651) · [Official BibTeX](https://arxiv.org/bibtex/2612.42651)
+
+```bibtex
+@misc{shu2026worldmodelsnativeencoders,
+      title={World Models Beyond Native Encoders: Guiding Perception and Task Readouts with Frozen Dynamics},
+      author={Kaixiang Shu},
+      year={2026},
+      eprint={2612.42651},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2612.42651},
+}
+```
+
+Please also cite the upstream models and datasets used in your evaluation.
 
 The core and complete copies include the fitted adapters and readouts. Obtain upstream networks and PushT videos separately using the [input guide](docs/ASSETS.md).
 
